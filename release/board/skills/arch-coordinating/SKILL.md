@@ -567,7 +567,7 @@ The human, 2026-11-15: the time goes mostly to the model, but full builds and te
 - **Why:** the human's dated lines below (2026-11-21)
 - **Measure (proposed):** no install on his iPhone without his yes
 
-- **Every release is published** (the human, 2026-11-21: "it means I have a bit of control over when it happens"): a release ends with `publish-iphone` and the install page link in the report to him
+- **Every release is published** (the human, 2026-11-21: "it means I have a bit of control over when it happens"): a release ends with `publish-iphone` and the install page link (its address is in the leadarch role's `MEMORY.md`, kept out of the public package) in the report to him
 - **Then tech-lead asks him** (the human, 2026-12-06 11:35 and 13:56+08:00; you pass it the question): "Install FXIsoscope X on your iPhone 17 Pro now? (Y/N)"
   - the item waits at `publish-done`, flagged `needs-human`
   - on his yes, `install-iphone` to `fx-iphone-17-pro`, at once; that is its switch-over, so the item goes straight to switch over

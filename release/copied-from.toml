@@ -8,7 +8,7 @@ commit = "78195e3b7"
 [[file]]
 path = "docs/wow-design.md"
 source = "fx-agents-wow/docs/wow-design.md"
-commit = "78195e3b7"
+commit = "b48304700"
 
 [[file]]
 path = "release/board/reported-scripts/copy-from-downloads.py"
@@ -328,7 +328,7 @@ commit = "927e77b67"
 [[file]]
 path = "release/board/skills/arch-coordinating/SKILL.md"
 source = "fx-agents-arch/.microspace/skills/arch-coordinating/SKILL.md"
-commit = "927e77b67"
+commit = "3c6a9d6a5"
 
 [[file]]
 path = "release/board/skills/arch-coordinating/role-reference.md"
@@ -804,8 +804,8 @@ commit = "78195e3b7"
 [[tree]]
 path   = "tests/suite"
 source = "fx-microskills/tests"
-commit = "b05d7af16"
-stays  = ["test_check_drift.py", "test_agents_dir.py", "test_cache_report.py", "test_fx_agents_install.py", "test_fx_agents_install_roots.py", "test_links.py", "test_mail_sandbox_rule.py", "test_mail_tools_snapshot.py", "test_mail_wrappers.py", "test_no_links.py", "test_repo_config.py", "test_sandbox.py", "test_shipped_config.py", "test_tool_block.py"]
+commit = "709d336cc"
+stays  = ["queue_code/test_queue_watch.py", "test_check_drift.py", "test_agents_dir.py", "test_cache_report.py", "test_fx_agents_install.py", "test_fx_agents_install_roots.py", "test_links.py", "test_mail_sandbox_rule.py", "test_mail_tools_snapshot.py", "test_mail_wrappers.py", "test_no_links.py", "test_repo_config.py", "test_sandbox.py", "test_shipped_config.py", "test_tool_block.py"]
 added  = ["test_splits.py"]
 note   = "the tests of the moved files; conftest.py paths changed to release/user; a home path in two fixtures changed to an example"
 
@@ -819,10 +819,6 @@ paths = ["every role MEMORY.md (live, written by agents)", "gate and whipcracker
 [[edited]]
 paths = ["release/board/roles/designer/AGENTS.md", "release/board/roles/leadarch/AGENTS.md"]
 note  = "the 'About the human' section removed: a public role carries no one person's profile"
-
-[[edited]]
-paths = ["release/board/skills/arch-coordinating/SKILL.md"]
-note  = "a private install-page link reduced to words"
 
 [[edited]]
 paths = ["release/user/reported-scripts/install-release.py"]
