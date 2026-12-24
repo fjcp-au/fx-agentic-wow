@@ -1,8 +1,8 @@
 ---
 created: 2026-12-25 05:00:00+11:00
-status: todo
+status: doing
 priority: immediate
-tags: [bug, wow]
+tags: [bug, wow, review-test-done]
 ---
 
 # release/user has no safe-scripts or unsafe-scripts folders
@@ -17,3 +17,9 @@ tags: [bug, wow]
 ## Test
 
 - A public user's run of the repo's tests passes without the private suite where the tests don't need it
+
+
+## Plan
+
+- 2026-12-25 08:08+11:00: wow/bli-050001-test-reviewer: review test started
+- 2026-12-25 08:08+11:00: wow/bli-050001-test-reviewer: Test line has evidence: public 160 passed/1 skipped, script folders present in fresh clone; commit and tree match branch
