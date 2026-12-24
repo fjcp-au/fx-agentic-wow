@@ -2,8 +2,10 @@
 Fixtures for testing the safe scripts in-process against throwaway git repos
 """
 
+import ast
 import os
 import runpy
+import functools
 import subprocess
 import sys
 
@@ -39,7 +41,32 @@ try:
 except ModuleNotFoundError:  # 050001: a public user has no private misk checkout; the tests that need it are skipped
     _sandbox = None
 
-NEEDS_MISK = ("test_release_gate.py", "test_install_binaries.py", "test_install_binaries_gate.py", "test_gate_configs.py")
+
+def misk_absent() -> bool:
+    try:
+        return not MISK_DIR.is_dir()
+    except OSError:
+        return True
+
+
+def scripts_needing_misk() -> tuple[str, ...]:
+    """
+    050001: the stems of the shipped scripts that import a helper (a name with a leading underscore) found nowhere in the package, so it lives only in misk
+    """
+    dirs   = (SCRIPTS_DIR, REPORTED_DIR, UNSAFE_DIR, LOCAL_REPORTED_DIR)
+    shipped = {p.stem for d in dirs if d.is_dir() for p in d.glob("*.py")}
+    needing = []
+    for d in dirs:
+        for path in d.glob("*.py") if d.is_dir() else ():
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""] if isinstance(node, ast.ImportFrom) and not node.level else []
+                if any((top := n.split(".")[0]).startswith("_") and not top.startswith("__") and top not in shipped for n in names):
+                    needing.append(path.stem)
+                    break
+    return tuple(needing)
+
+
+NEEDS_MISK = scripts_needing_misk() if misk_absent() else ()
 
 pytest_plugins = ["fake_processes", "queue_code_setup"]
 
@@ -243,9 +270,14 @@ def arch(repo: Repo) -> Arch:
     return made
 
 
+@functools.cache
+def sources(path: object) -> str:
+    return Path(str(path)).read_text(encoding="utf-8")
+
+
 def pytest_collection_modifyitems(items):
     for item in items:
-        if _sandbox is None and item.fspath.basename in NEEDS_MISK:
-            item.add_marker(pytest.mark.skip(reason="needs the private misk helpers (_sandbox, _links, _repo_config)"))
+        if NEEDS_MISK and (item.fspath.basename == "test_splits.py" and item.name.startswith("test_the_moved_lines") or any(stem in sources(item.fspath) or stem.replace("-", "_") in sources(item.fspath) for stem in NEEDS_MISK)):
+            item.add_marker(pytest.mark.skip(reason="needs the private misk checkout"))
         if "tests/suite/" in str(item.fspath):
             item.add_marker(pytest.mark.suite)
