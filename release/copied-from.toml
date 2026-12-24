@@ -806,7 +806,7 @@ path   = "tests/suite"
 source = "fx-microskills/tests"
 commit = "709d336cc"
 stays  = ["queue_code/test_queue_watch.py", "test_check_drift.py", "test_agents_dir.py", "test_cache_report.py", "test_fx_agents_install.py", "test_fx_agents_install_roots.py", "test_links.py", "test_mail_sandbox_rule.py", "test_mail_tools_snapshot.py", "test_mail_wrappers.py", "test_no_links.py", "test_repo_config.py", "test_sandbox.py", "test_shipped_config.py", "test_tool_block.py"]
-added  = ["test_splits.py"]
+added  = ["test_splits.py", "test_user_matches_misk.py"]
 note   = "the tests of the moved files; conftest.py paths changed to release/user; a home path in two fixtures changed to an example"
 
 [[edited]]
@@ -921,3 +921,7 @@ from   = "release/user/local-reported-scripts (the merged copy), written by scri
 [[edited]]
 paths = ["release/user/local-reported-scripts/_queues.py", "release/user/local-reported-scripts/_queue_check.py", "release/user/local-reported-scripts/_queue_experiments.py", "release/user/local-reported-scripts/_queue_fill.py", "release/user/local-reported-scripts/_queue_retire.py", "release/user/local-reported-scripts/_queue_stalls.py", "release/user/local-reported-scripts/_queue_start.py", "release/user/local-reported-scripts/_queue_board.py"]
 note  = "one queue copy for both places: arch's file (the later work) with misk's no-follow hardening and DRAWS grafted in; the red alert log step is left out (arch-internal); the watch command is gone (112554)"
+
+[[edited]]
+paths = ["release/user/local-reported-scripts/README.md"]
+note  = "the queue copies' provenance and the board copy's generator are described; the rest is misk's text"
