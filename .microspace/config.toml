@@ -1,0 +1,16 @@
+format  = "fx-microspace-config"
+version = 2
+
+[toolbox]
+rules = [
+    { action = "allow", op = "files-*", path = "$/scripts/" },
+    { action = "allow", op = "files-*", path = "$/tests/" },
+    { action = "allow", op = "files-*", path = "$/.github/" },
+    { action = "allow", op = "files-*", path = "$/release/" },
+    { action = "allow", op = "files-*", path = "$/bin/" },
+    { action = "allow", op = "files-*", path = "$/LICENSE" },
+    { action = "allow", op = "files-*", path = "$/pyproject.toml" },
+]
+
+[mail]
+address = "wow"

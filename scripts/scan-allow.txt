@@ -1,0 +1,30 @@
+# GLOB<TAB>TEXT: a hit already public, allowed in the files the glob matches.
+.github/workflows/release.yml	setup-uv@v10.4.2
+.github/workflows/test.yml	setup-uv@v10.4.2
+release/board/reported-scripts/test_git_worktree_remove.py	t@example.com
+release/board/scripts/queue_commit.py	micah@ai.fjcp.au
+release/user/local-reported-scripts/_queue_commit.py	micah@ai.fjcp.au
+release/user/safe-scripts/_git.py	micah@ai.fjcp.au
+tests/suite/conftest.py	test@example.com
+tests/suite/queue_code/test_queue_commit.py	micah@ai.fjcp.au
+tests/suite/queue_code/test_queue_retire.py	t@example.com
+tests/suite/test_git_commit.py	micah@ai.fjcp.au
+tests/suite/test_git_commit.py	s@example.com
+tests/suite/test_git_in_worktree.py	micah@ai.fjcp.au
+tests/suite/test_git_in_worktree.py	test@example.com
+tests/suite/test_git_revert.py	micah@ai.fjcp.au
+tests/suite/test_git_update_branch.py	micah@ai.fjcp.au
+tests/suite/test_install_release.py	git@github.com
+tests/suite/test_install_release.py	git@gitlab.com
+tests/suite/test_publish_release.py	git@github.com
+tests/suite/test_publish_release.py	git@gitlab.com
+tests/suite/test_publish_release.py	micah@ai.fjcp.au
+tests/test_scan.py	-----BEGIN RSA PRIVATE KEY-----
+tests/test_scan.py	0someone@example.com
+tests/test_scan.py	someone@example.com
+tests/test_scan.py	tsomeone@example.com
+tests/test_scan.py	/Users/someone
+LICENSE	Potter
+LICENSE	Felix
+docs/release.md	Felix
+tests/test_scan.py	Felix

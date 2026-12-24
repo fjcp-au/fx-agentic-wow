@@ -1,0 +1,8 @@
+# The release gate's facts for this repo; the script is the global reported release-gate
+min-lines        = 95
+untracked        = true
+workspace-wide   = []
+unowned-changes  = "all"
+no-test-prefixes = [".microspace/", "docs/", "tmp/", ".git/"]
+no-test-suffixes = [".md", ".svg", ".png"]
+quick-args       = ["--show-progress=none"]

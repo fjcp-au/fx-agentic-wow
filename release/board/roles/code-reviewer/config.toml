@@ -1,0 +1,8 @@
+format = "fx-microspace-config"
+version = 2
+
+[inference]
+tier = "large"
+
+[tools]
+always = ["mail-read", "mail-reply", "mail-send", "mail-archive", "mail-check", "read-binary", "stay-awake-on", "set-progress"]

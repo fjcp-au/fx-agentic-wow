@@ -1,0 +1,118 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.21s
+────────────
+ Nextest run ID 00000000-0000-0000-0000-000000000000 with nextest profile: ci
+    Starting 4 tests across 1 binary
+        PASS [   0.017s] (1/4) probe tests::passes
+        FAIL [   0.017s] (2/4) probe tests::fails_panic
+  stdout ───
+
+    running 1 test
+    test tests::fails_panic ... FAILED
+
+    failures:
+
+    failures:
+        tests::fails_panic
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+  stderr ───
+    an stderr line
+
+    thread 'tests::fails_panic' (1) panicked at src/lib.rs:5:61:
+    boom
+    second line
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        FAIL [   0.017s] (3/4) probe tests::fails_eq
+  stdout ───
+
+    running 1 test
+    some stdout line
+    test tests::fails_eq ... FAILED
+
+    failures:
+
+    failures:
+        tests::fails_eq
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'tests::fails_eq' (1) panicked at src/lib.rs:4:59:
+    assertion `left == right` failed: maths is off
+      left: 2
+     right: 3
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        SLOW [>  1.000s] (───) probe slow::hangs
+ TERMINATING [>  2.000s] (───) probe slow::hangs
+     TIMEOUT [  30.029s] (4/4) probe slow::hangs
+  stdout ───
+
+    running 1 test
+    test slow::hangs ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 30.01s
+
+
+    (test timed out)
+
+────────────
+     Summary [  30.031s] 4 tests run: 1 passed, 2 failed, 1 timed out, 0 skipped
+        FAIL [   0.017s] (2/4) probe tests::fails_panic
+  stdout ───
+
+    running 1 test
+    test tests::fails_panic ... FAILED
+
+    failures:
+
+    failures:
+        tests::fails_panic
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+  stderr ───
+    an stderr line
+
+    thread 'tests::fails_panic' (1) panicked at src/lib.rs:5:61:
+    boom
+    second line
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        FAIL [   0.017s] (3/4) probe tests::fails_eq
+  stdout ───
+
+    running 1 test
+    some stdout line
+    test tests::fails_eq ... FAILED
+
+    failures:
+
+    failures:
+        tests::fails_eq
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'tests::fails_eq' (1) panicked at src/lib.rs:4:59:
+    assertion `left == right` failed: maths is off
+      left: 2
+     right: 3
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+     TIMEOUT [  30.029s] (4/4) probe slow::hangs
+  stdout ───
+
+    running 1 test
+    test slow::hangs ... ok
+
+    test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 30.01s
+
+
+    (test timed out)
+
+error: test run failed

@@ -1,0 +1,8 @@
+format = "fx-microspace-config"
+version = 2
+
+[inference]
+tier = "medium"
+
+[tools]
+always = ["mail-read", "mail-send", "mail-reply", "mail-archive", "list-agents", "start-agent", "reminder-set", "reminder-cancel", "build-queue", "git-commit", "git-push", "send-command", "stop-agent-after-turn", "carry-on-agent", "tier", "install-release", "mail-check", "stay-awake-on", "set-progress"]

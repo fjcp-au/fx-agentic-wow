@@ -1,0 +1,5 @@
+format = "fx-microspace-config"
+version = 2
+
+[inference]
+tier = "medium"

@@ -1,0 +1,109 @@
+# Releases fx-agentic-wow: bump the version, tag, test, build the tarball, publish the GitHub release and write the Homebrew formula.
+#
+# Run it by hand, with a version: `gh workflow run release -f version=X.Y.Z` (or the button on GitHub).
+#
+# Before it starts, the laptop must have run the tests marked `suite` (tests/suite/) on the commit to release,
+# which posts a passed `suite-tests` commit status; a commit without it is refused ("Test before release").
+#
+# Secrets:
+#   - TAP_DEPLOY_KEY: an SSH key that may push to fjcp-au/homebrew-public alone
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The version to release, X.Y.Z"
+        required: true
+
+permissions:
+  contents: write
+  statuses: read
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION:  ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the version
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::$VERSION is not X.Y.Z"; exit 1; fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then echo "::error::v$VERSION exists"; exit 1; fi
+
+      - name: Test before release
+        run: |
+          STATE=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status" --jq '[.statuses[] | select(.context == "suite-tests")][0].state')
+          if [[ "$STATE" != success ]]; then
+            echo "::error::Test before release: commit $GITHUB_SHA has no passed suite-tests status (it is '$STATE'); run release-gate on the laptop"
+            exit 1
+          fi
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Public scan and tests
+        run: |
+          uv run scripts/scan.py --public . --public-only
+          uv run pytest -q --ignore=tests/suite
+
+      - name: Bump the version, commit and tag
+        run: |
+          sed -i -E "s/^version( *)= \".*\"/version\1= \"$VERSION\"/" pyproject.toml
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Release $VERSION"
+          git tag "v$VERSION"
+          git push origin HEAD "v$VERSION"
+
+      - name: Build the tarball
+        run: |
+          uv run scripts/build-release.py "$VERSION" --out dist
+          (cd dist && shasum -a 256 "fx-agentic-wow-$VERSION.tar.gz" > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Publish the release
+        run: |
+          gh release create "v$VERSION" dist/* \
+            --title "fx-agentic-wow $VERSION" \
+            --notes "Install with \`brew install fjcp-au/public/fx-agentic-wow\`, or update with \`brew upgrade fx-agentic-wow\`."
+
+      - uses: actions/checkout@v7
+        with:
+          repository: fjcp-au/homebrew-public
+          ssh-key:    ${{ secrets.TAP_DEPLOY_KEY }}
+          path:       tap
+
+      - name: Write the formula
+        run: |
+          SHA256=$(cut -d ' ' -f 1 dist/SHA256SUMS)
+          mkdir -p tap/Formula
+          cat > tap/Formula/fx-agentic-wow.rb <<RUBY
+          class FxAgenticWow < Formula
+            desc "Ways of working for the agents of the fx-agents suite"
+            homepage "https://github.com/fjcp-au/fx-agentic-wow"
+            url "https://github.com/fjcp-au/fx-agentic-wow/releases/download/v$VERSION/fx-agentic-wow-$VERSION.tar.gz"
+            sha256 "$SHA256"
+            license "MIT"
+
+            def install
+              bin.install Dir["bin/*"]
+              rm_r "bin"
+              (share/"fx-agentic-wow").install Dir["*"]
+            end
+
+            test do
+              assert_equal "$VERSION\n", (share/"fx-agentic-wow/VERSION").read
+            end
+          end
+          RUBY
+          cd tap
+          git diff
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/fx-agentic-wow.rb
+          git commit -m "fx-agentic-wow $VERSION"
+          git push

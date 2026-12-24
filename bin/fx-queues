@@ -1,0 +1,4 @@
+#!/bin/sh
+# The stage queues' commands, for scripts outside the toolbox: runs the installed copy.
+here="$(dirname "$(realpath "$0")")"
+exec uv run --no-project python -I "$here/../share/fx-agentic-wow/user/local-reported-scripts/queues.py" "$@"

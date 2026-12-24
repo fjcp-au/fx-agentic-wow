@@ -1,0 +1,6 @@
+# The release gate's facts for this repo; the script is the global reported release-gate
+min-lines                     = 95
+workspace-wide                = ["Cargo.toml", "Cargo.lock"]
+workspace-wide-committed-only = true
+dependents                    = "nextest-rdeps"
+quick-args                    = ["--no-tests=pass"]

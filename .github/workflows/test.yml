@@ -1,0 +1,35 @@
+# Tests fx-agentic-wow on every push and pull request that changes code: the public scan, then the public tests.
+# The tests marked `suite` (tests/suite/) need the private fx-agents suite, so they run on the author's laptop
+# before each release, never here.
+name: test
+
+# Only a change that can change what is tested starts a run: docs and agents' notes don't.
+on:
+  push:
+    paths: &test-paths
+      - "release/**"
+      - "bin/**"
+      - "scripts/**"
+      - "tests/**"
+      - "pyproject.toml"
+      - ".github/workflows/test.yml"
+  pull_request:
+    paths: *test-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Public scan
+        run: uv run scripts/scan.py --public . --public-only
+
+      - name: Tests
+        run: uv run pytest -q --ignore=tests/suite

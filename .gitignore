@@ -1,0 +1,15 @@
+**/*.agent/*
+!**/*.agent/agent.json
+.microspace/scan-private.local.txt
+**/*.agent/conversation/
+**/*.agent/shells.json*
+**/*.agent/stopped.json*
+**/*.agent/reminders.json*
+
+/tmp/*
+!/tmp/.gitkeep
+uv.lock
+.venv/
+.pytest_cache/
+__pycache__/
+.DS_Store

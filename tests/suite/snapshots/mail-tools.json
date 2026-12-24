@@ -1,0 +1,124 @@
+{
+  "mail-archive": {
+    "args": [
+      {
+        "arg-type": "array",
+        "description": "the ids to archive, a list, each with or without its .md",
+        "items": "string",
+        "name": "ids",
+        "required": true
+      }
+    ],
+    "denied-hint": "this mail tool was refused by the sandbox: likely the agent started before an fx-microskills install, and a restart fixes it. Don't retry unsandboxed. Use fx-macromail through run-shell and tell the human.",
+    "description": "archive handled or superseded macromail of this microspace: moves each message from the inbox to the archive; runs fx-macromail archive once per id, never with --force, so another live conversation's message is refused. Run it sandboxed: if it fails, use fx-macromail through run-shell and tell the human",
+    "stdout": "fx-macromail's confirmation for each id; a refused one is an error",
+    "timeout": 60,
+    "when": "you have acted on mail, or a later message supersedes it"
+  },
+  "mail-check": {
+    "args": [],
+    "denied-hint": "this mail tool was refused by the sandbox: likely the agent started before an fx-microskills install, and a restart fixes it. Don't retry unsandboxed. Use fx-macromail through run-shell and tell the human.",
+    "description": "list the ids of the new macromail in this microspace's inbox, oldest first (or say it is empty); runs fx-macromail check, which reads the mailbox under .microspace/mail/ and changes nothing. Run it sandboxed: if it fails, use fx-macromail through run-shell and tell the human",
+    "stdout": "one message id per line, or a line saying the inbox is empty",
+    "timeout": 60,
+    "when": "you want to know whether macromail is waiting, before going idle"
+  },
+  "mail-keep": {
+    "args": [
+      {
+        "arg-type": "array",
+        "description": "the ids to keep, a list, each with or without its .md",
+        "items": "string",
+        "name": "ids",
+        "required": true
+      }
+    ],
+    "denied-hint": "this mail tool was refused by the sandbox: likely the agent started before an fx-microskills install, and a restart fixes it. Don't retry unsandboxed. Use fx-macromail through run-shell and tell the human.",
+    "description": "keep macromail that must wait: it stays in the inbox, and the harness does not archive it when the turn ends; it comes back at the next nudge. Runs fx-macromail keep once per id. Run it sandboxed: if it fails, use fx-macromail through run-shell and tell the human",
+    "stdout": "fx-macromail's confirmation for each id",
+    "timeout": 60,
+    "when": "a message needs action later, not now, so keep it instead of archiving it"
+  },
+  "mail-read": {
+    "args": [
+      {
+        "arg-type": "boolean",
+        "description": "true: print every new message; give this or id",
+        "name": "new"
+      },
+      {
+        "description": "the id of one message, with or without its .md; give this or new",
+        "name": "id"
+      }
+    ],
+    "denied-hint": "this mail tool was refused by the sandbox: likely the agent started before an fx-microskills install, and a restart fixes it. Don't retry unsandboxed. Use fx-macromail through run-shell and tell the human.",
+    "description": "read macromail of this microspace: every new message (oldest first, each under a ===== ID ===== divider), or one message by id from the inbox or the archive; runs fx-macromail read and changes nothing. Run it sandboxed: if it fails, use fx-macromail through run-shell and tell the human",
+    "stdout": "each message's front matter, then its content",
+    "timeout": 60,
+    "when": "macromail has arrived, or you need to read one message again"
+  },
+  "mail-reply": {
+    "args": [
+      {
+        "description": "the id of the message answered, with or without its .md",
+        "name": "message",
+        "required": true
+      },
+      {
+        "description": "the reply: front matter with the subject, then the content",
+        "name": "body",
+        "required": true
+      },
+      {
+        "arg-type": "boolean",
+        "description": "true: mark it urgent (rate limited)",
+        "name": "urgent"
+      },
+      {
+        "arg-type": "boolean",
+        "description": "true: mark it low, a reply nobody must act on within minutes (not with urgent)",
+        "name": "low"
+      }
+    ],
+    "denied-hint": "this mail tool was refused by the sandbox: likely the agent started before an fx-microskills install, and a restart fixes it. Don't retry unsandboxed. Use fx-macromail through run-shell and tell the human.",
+    "description": "reply to a macromail message, so the thread can be followed: posts the reply to the message's sender (and its conversation) and prints its id; runs fx-macromail reply. The body starts with a front matter block holding the subject (---, subject: ..., ---). A thread stops at 10 messages. Low is for a reply nobody must act on within minutes: it is gathered with other mail, and is refused with urgent. Run it sandboxed: if it fails, use fx-macromail through run-shell and tell the human",
+    "stdout": "the new message's id",
+    "timeout": 60,
+    "when": "a message asked for something and you have done it or have an answer"
+  },
+  "mail-send": {
+    "args": [
+      {
+        "description": "the recipient, CODE or CODE/NAME, as fx-macromail addresses lists them; never guess one",
+        "name": "address",
+        "required": true
+      },
+      {
+        "description": "the message: front matter with the subject, then the content",
+        "name": "body",
+        "required": true
+      },
+      {
+        "arg-type": "boolean",
+        "description": "true: mark it urgent (rate limited)",
+        "name": "urgent"
+      },
+      {
+        "arg-type": "boolean",
+        "description": "true: mark it low, a report or note nobody must act on within minutes (not with urgent)",
+        "name": "low"
+      },
+      {
+        "arg-type": "array",
+        "description": "addresses to copy, a list",
+        "items": "string",
+        "name": "cc"
+      }
+    ],
+    "denied-hint": "this mail tool was refused by the sandbox: likely the agent started before an fx-microskills install, and a restart fixes it. Don't retry unsandboxed. Use fx-macromail through run-shell and tell the human.",
+    "description": "send macromail from this microspace to another agent: posts the message to the outbox for the mover to deliver, and prints its id; runs fx-macromail send. The body starts with a front matter block holding the subject (---, subject: ..., ---). Urgent is only for a stop, a change of plan or a correction to work in progress. Low is for a report or note nobody must act on within minutes: it is gathered with other mail, and is refused with urgent. Run it sandboxed: if it fails, use fx-macromail through run-shell and tell the human",
+    "stdout": "the new message's id",
+    "timeout": 60,
+    "when": "you need to message another agent: a request, a question or your report"
+  }
+}

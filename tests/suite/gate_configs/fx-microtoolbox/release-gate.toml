@@ -1,0 +1,4 @@
+# The release gate's facts for this repo; the script is the global reported release-gate
+min-lines      = 95
+untracked      = true
+workspace-wide = ["Cargo.toml", "Cargo.lock"]

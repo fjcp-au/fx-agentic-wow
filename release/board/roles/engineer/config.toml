@@ -1,0 +1,8 @@
+format = "fx-microspace-config"
+version = 2
+
+[inference]
+tier = "medium"
+
+[tools]
+always = ["mail-read", "mail-reply", "mail-send", "mail-archive", "mail-check", "read-binary", "end-agent", "build-queue", "git-switch", "set-progress"]

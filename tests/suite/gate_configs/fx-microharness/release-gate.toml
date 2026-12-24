@@ -1,0 +1,10 @@
+# The release gate's facts for this repo; the script is the global reported release-gate
+min-lines             = 95
+workspace-wide        = ["Cargo.toml", "Cargo.lock"]
+version-bumps-ignored = true
+dependents            = "metadata"
+build-first           = [
+    { name = "the micro core",    manifest = "../fx-microloop/Cargo.toml" },
+    { name = "the toolbox",       manifest = "../../tools/fx-microtoolbox/Cargo.toml" },
+    { name = "the session proxy", manifest = "../../gateway/fx-microproxy/Cargo.toml" },
+]

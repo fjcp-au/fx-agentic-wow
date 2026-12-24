@@ -1,0 +1,6 @@
+# The release gate's facts for this repo; the script is the global reported release-gate
+min-lines      = 95
+changes        = "committed"
+workspace-wide = ["Cargo.toml", "Cargo.lock", ".cargo/"]
+dependents     = "metadata"
+full-args      = ["--exclude-from-report", "microscope-testkit"]

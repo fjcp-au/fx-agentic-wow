@@ -1,0 +1,7 @@
+# The release gate's facts for this repo; the script is the global reported release-gate
+min-lines      = 96
+changes        = "committed"
+workspace-wide = ["Cargo.toml", "Cargo.lock", ".cargo/", ".config/", "rust-toolchain", "rust-toolchain.toml"]
+dependents     = "metadata"
+quick-args     = ["--no-tests", "pass"]
+full-args      = ["--ignore-filename-regex", "microprotocol-testkit"]

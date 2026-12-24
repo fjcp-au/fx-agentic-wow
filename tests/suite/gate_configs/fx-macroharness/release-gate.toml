@@ -1,0 +1,6 @@
+# The release gate's facts for this repo; the script is the global reported release-gate
+min-lines      = 94
+changes        = "committed"
+workspace-wide = ["Cargo.toml", "Cargo.lock", ".cargo/", ".config/"]
+dependents     = "metadata"
+require        = ["../../_common/fx-microprotocol/crates/microprotocol/Cargo.toml"]
