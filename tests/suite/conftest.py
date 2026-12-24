@@ -34,7 +34,12 @@ for stays in (MISK_DIR / "unsafe-scripts", MISK_DIR / "safe-scripts"):
 
 import _git
 import _red_alert
-import _sandbox
+try:
+    import _sandbox
+except ModuleNotFoundError:  # 050001: a public user has no private misk checkout; the tests that need it are skipped
+    _sandbox = None
+
+NEEDS_MISK = ("test_release_gate.py", "test_install_binaries.py", "test_install_binaries_gate.py")
 
 pytest_plugins = ["fake_processes", "queue_code_setup"]
 
@@ -167,7 +172,8 @@ def sandbox_state(monkeypatch: pytest.MonkeyPatch) -> Callable[[bool], None]:
     Where the scripts that ask _sandbox think they run: on the host unless a test says it is in the sandbox
     """
     def set_state(sandboxed: bool) -> None:
-        monkeypatch.setattr(_sandbox, "is_sandboxed", lambda: sandboxed)
+        if _sandbox is not None:
+            monkeypatch.setattr(_sandbox, "is_sandboxed", lambda: sandboxed)
 
     set_state(False)
     return set_state
@@ -239,5 +245,7 @@ def arch(repo: Repo) -> Arch:
 
 def pytest_collection_modifyitems(items):
     for item in items:
+        if _sandbox is None and item.fspath.basename in NEEDS_MISK:
+            item.add_marker(pytest.mark.skip(reason="needs the private misk helpers (_sandbox, _links, _repo_config)"))
         if "tests/suite/" in str(item.fspath):
             item.add_marker(pytest.mark.suite)
