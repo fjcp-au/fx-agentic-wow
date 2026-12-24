@@ -2,7 +2,7 @@
 created: 2026-12-25 00:31:52+11:00
 status: doing
 priority: high
-tags: [imp, code-doing, wow, app-neither]
+tags: [imp, wow, app-neither, review-code-done]
 ---
 
 # Run the board copy's own tests under the board's names
@@ -73,3 +73,7 @@ tags: [imp, code-doing, wow, app-neither]
 - 2026-12-25 01:33+11:00: wow/bli-133152-design-reviewer-2: Design passes: all three send-back points answered (tests/suite + suite marker, depth-keeping tmp mirror, conftest copied with absolute misk path); skipped list matches review notes.
 - 2026-12-25 01:34+11:00: wow/bli-133152-engineer: coding started
 - 2026-12-25 01:35+11:00: Code: branch bli-133152, commit 40aa348 (tests/suite/test_board_copy.py), untested
+- 2026-12-25 01:35+11:00: wow/bli-133152-engineer: test_board_copy.py written on bli-133152 (40aa348), untested
+- 2026-12-25 01:35+11:00: wow/bli-133152-code-reviewer: review started
+- 2026-12-25 01:35+11:00: wow/bli-133152-code-reviewer: Code review passed: matches design; file is tests/suite/ not tests/ (fine: needs the suite). Not run by me; build-test must confirm the hand-edit case fails.
+- 2026-12-25 01:35+11:00: wow/bli-133152-code-reviewer: Verdict: pass. One file, 93 lines, matches design; skipped list equals review notes; hand-edit case present. Deviation: file is tests/suite/test_board_copy.py, not tests/. No architecture review needed.
