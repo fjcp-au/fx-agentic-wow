@@ -1,4 +1,4 @@
 #!/bin/sh
 # The build queue, for scripts outside the toolbox: runs the installed copy.
 here="$(dirname "$(realpath "$0")")"
-exec uv run --no-project python -I "$here/../share/fx-agentic-wow/user/safe-scripts/build-queue.py" "$@"
+exec uv run --no-project python -E -s "$here/../share/fx-agentic-wow/user/safe-scripts/build-queue.py" "$@"
