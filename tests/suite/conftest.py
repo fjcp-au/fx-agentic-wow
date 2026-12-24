@@ -39,7 +39,7 @@ try:
 except ModuleNotFoundError:  # 050001: a public user has no private misk checkout; the tests that need it are skipped
     _sandbox = None
 
-NEEDS_MISK = ("test_release_gate.py", "test_install_binaries.py", "test_install_binaries_gate.py")
+NEEDS_MISK = ("test_release_gate.py", "test_install_binaries.py", "test_install_binaries_gate.py", "test_gate_configs.py")
 
 pytest_plugins = ["fake_processes", "queue_code_setup"]
 
