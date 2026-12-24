@@ -38,6 +38,13 @@
 - `scripts/check-drift.py` is still the old check, against the old layout; it is to be rewritten to read that record
 
 
+## Worktrees in a macrospace
+
+- A worktree holds a copy of the microspace, with its `[mail]` address, so `fx-macromail init` refuses ("the address is already used")
+- The macrospace's `config.toml` must exclude the folder that holds the worktrees (`worktrees` in `exclude`)
+- fx-agents' own macrospace config already does; the switch-over (094500, step 4) keeps that line
+
+
 ## The human, not a name
 
 - Every copy swaps the owner's first name for "the human" ("the human's" for the possessive), capitalised at the start of a sentence

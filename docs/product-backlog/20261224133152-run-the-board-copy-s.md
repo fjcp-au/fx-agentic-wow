@@ -2,7 +2,7 @@
 created: 2026-12-25 00:31:52+11:00
 status: doing
 priority: high
-tags: [imp, wow, app-neither, review-test-doing]
+tags: [imp, wow, app-neither, review-test-done]
 ---
 
 # Run the board copy's own tests under the board's names
@@ -82,3 +82,4 @@ tags: [imp, wow, app-neither, review-test-doing]
 - 2026-12-25 04:57+11:00: wow/bli-133152-tester: test pass: 3 passed (board-copy queue tests 1262 passed, 4 skipped); hand-edit case fails as required
 - 2026-12-25 04:57+11:00: wow/bli-133152-test-reviewer: review test started
 - 2026-12-25 04:58+11:00: test-reviewer verdict PASS: tested commit 40aa348 and tree 4e26564 match tested.jsonl and the branch; all 3 Test lines judged: (1) 3 passed incl. mirrored queue tests 1262 passed; (2) hand-edit (LIMITS line) fails as required; (3) skipped-list test passes and its 4 names equal review notes (4 deselected). Not rerun, by role.
+- 2026-12-25 04:58+11:00: wow/bli-133152-test-reviewer: Review test passed: all 3 Test lines have evidence; commit and tree match.
