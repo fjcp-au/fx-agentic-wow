@@ -2,7 +2,7 @@
 
 - **Covers:** the stages an item goes through, who handles each, and where the human checks; a short overview
 - **Leaves to others:**
-  - the rules: [AGENTS.md, "Stage queues"](../.microspace/AGENTS.md) and the [arch-coordinating skill](../.microspace/skills/arch-coordinating/SKILL.md) ("The stages, and the usual next one", "Comms by stage")
+  - the rules: [role reference, "Stage queues"](../board/skills/arch-coordinating/role-reference.md) and the [arch-coordinating skill](../board/skills/arch-coordinating/SKILL.md) ("The stages, and the usual next one", "Comms by stage")
   - the first design, [designs/2026-12-06-stage-queues-design.md](designs/2026-12-06-stage-queues-design.md): superseded where this page differs
 
 

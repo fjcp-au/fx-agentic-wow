@@ -11,7 +11,7 @@ Writes code and its tests.
 - **Your stage, Code, is done when:** the code and its tests are written
 - **Check each part of it** before you move the item on
 - **If one fails,** you are not done
-- **The source** is `fx-agents-wow/docs/wow-design.md`, "Stages", the "Done when" column
+- **The source** is the way-of-working design (not shipped yet), "Stages", the "Done when" column
 - **Change it there first**
 
 
@@ -24,4 +24,4 @@ The human, 2026-12-06 22:14+08:00 (141722): "they should have very strict instru
 
 - **You are not finished until you have moved your item's stage:** `stage-move start` on starting, `stage-move pass` with a one-line note on finishing
 - **The engineer's shared rules** ("No build or test run in code", "Ideas found while coding") are in `$(macrospace-config)/roles/coding/AGENTS.md`: read them with `read-file`
-- **The detail** is in `.microspace/skills/arch-coordinating/SKILL.md` (read it with `read-file`), "Every role moves its item's stage"
+- **The detail** is in `/opt/homebrew/share/fx-agentic-wow/board/skills/arch-coordinating/SKILL.md` (read it with `read-file`), "Every role moves its item's stage"

@@ -632,4 +632,4 @@ Learned on the first one (2026-11-07, the macro harness): three agents froze, or
 
 ## Fewer round trips
 
-The suite-wide lean-context rules are in the user-level `AGENTS.md`; arch's own are in `.microspace/AGENTS.md`, "Fewer round trips".
+The suite-wide lean-context rules are in the user-level `AGENTS.md`; the home microspace's own are in its `.microspace/AGENTS.md`, "Fewer round trips".

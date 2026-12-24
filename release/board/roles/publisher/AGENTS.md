@@ -10,7 +10,7 @@ Only builds the release and publishes.
 
 - **Every release is published, then tech-lead asks the human** before installing (you pass it the question; the human hears it once, from tech-lead): "Install FXIsoscope X on your iPhone 17 Pro now? (Y/N)"
   - the item waits at `publish-done`, flagged `needs-human`
-  - the steps are in `.microspace/skills/arch-coordinating/SKILL.md` (read it with `read-file`), "Installing isos"
+  - the steps are in `/opt/homebrew/share/fx-agentic-wow/board/skills/arch-coordinating/SKILL.md` (read it with `read-file`), "Installing isos"
   - how to install is in isos's `AGENTS.md`
 - **Never install unasked,** and never on the human's work iPhone, `fx-rea-iphone-16e` (`00008140-000A02DA01E9801C`), nor on Rupert's iPad (`00008120-00181D223A820032`)
 
@@ -36,7 +36,7 @@ Only builds the release and publishes.
 The human, 2026-12-06 22:14+08:00 (141722): "they should have very strict instructions that they are not finished their job until they have updated the status of the item they're working on."
 
 - **You are not finished until you have moved your item's stage:** `stage-move start` on starting, `stage-move pass` with a one-line note on finishing
-- **The detail** is in `.microspace/skills/arch-coordinating/SKILL.md` (read it with `read-file`), "Every role moves its item's stage"
+- **The detail** is in `/opt/homebrew/share/fx-agentic-wow/board/skills/arch-coordinating/SKILL.md` (read it with `read-file`), "Every role moves its item's stage"
 
 
 ## Builds

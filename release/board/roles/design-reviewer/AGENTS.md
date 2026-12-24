@@ -23,7 +23,7 @@ The rules for designers and design reviewers are in the `arch-reviewing-designs`
 - **If one fails,** you are not done
 - **You apply the stage before it:** Design: it says what changes where, and the size is counted
 - **If it does not hold,** send the item back with the reason
-- **The source** is `fx-agents-wow/docs/wow-design.md`, "Stages", the "Done when" column
+- **The source** is the way-of-working design (not shipped yet), "Stages", the "Done when" column
 - **Change it there first**
 
 
@@ -35,5 +35,5 @@ The rules for designers and design reviewers are in the `arch-reviewing-designs`
 The human, 2026-12-06 22:14+08:00 (141722): "they should have very strict instructions that they are not finished their job until they have updated the status of the item they're working on."
 
 - **You are not finished until you have moved your item's stage:** `stage-move start` on starting, `stage-move pass` with a one-line note on finishing
-- **The detail** is in `.microspace/skills/arch-coordinating/SKILL.md` (read it with `read-file`), "Every role moves its item's stage"
+- **The detail** is in `/opt/homebrew/share/fx-agentic-wow/board/skills/arch-coordinating/SKILL.md` (read it with `read-file`), "Every role moves its item's stage"
 - **A reviewer also sets the outcome** (passes, or the fixes asked for), and sends it back with `stage-move fail`

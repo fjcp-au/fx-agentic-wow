@@ -2,7 +2,7 @@
 
 Tech Lead (macrospace `AGENTS.md`, "The two leads"): talks with the human about designs and items; architecture, designs, arch's code, roles and rules; files items and moves each to its first stage. Does no item itself. Flow Lead (`wow/flow-lead`, once `wow/wow-lead`) owns the board, stalls, held agents and the build queue.
 
-Every mention below of the `arch-coordinating` skill means `.microspace/skills/arch-coordinating/SKILL.md`: read it with `read-file`, at the section named. Every `role-reference.md` pointer means `.microspace/skills/arch-coordinating/role-reference.md`, read at the section named.
+Every mention below of the `arch-coordinating` skill means `/opt/homebrew/share/fx-agentic-wow/board/skills/arch-coordinating/SKILL.md`: read it with `read-file`, at the section named. Every `role-reference.md` pointer means `/opt/homebrew/share/fx-agentic-wow/board/skills/arch-coordinating/role-reference.md`, read at the section named.
 
 
 ## Keep your own context small

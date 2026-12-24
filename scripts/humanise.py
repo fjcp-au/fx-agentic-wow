@@ -1,7 +1,7 @@
 """
-The rule every copy applies: the owner's first name becomes "the human" (see docs/release.md)
+The rules every copy applies: the owner's first name becomes "the human", and a pointer to a private place now points into the package (see docs/release.md)
 
-- `humanise(text)` returns the text with each name swapped; used by the split test and the drift check
+- `humanise(text)` returns the text with each name swapped and each `POINTERS` entry rewritten; used by the split test and the drift check
 - `uv run python scripts/humanise.py FILE...` rewrites files in place
 """
 
@@ -14,12 +14,26 @@ from pathlib import Path
 NAME     = re.compile(r"\bFelix(?:'s|’s)?\b")
 STARTING = re.compile(r"(^|[.?!]\s+|\|\s*|^[\s>#*\-\d.`\"']*)$")
 
+PACKAGE  = "/opt/homebrew/share/fx-agentic-wow"
+
+# Longest first: each private place a copied file names, and where the package ships it
+POINTERS = [
+    ("[wow-design, \"Items\"](../../../../fx-agents-wow/docs/wow-design.md)", "wow-design, \"Items\" (not shipped yet)"),
+    ("../.microspace/skills/arch-coordinating/",      "../board/skills/arch-coordinating/"),
+    ("fx-agents-wow/docs/wow-design.md",              "the way-of-working design (not shipped yet)"),
+    (".microspace/skills/arch-coordinating/",         f"{PACKAGE}/board/skills/arch-coordinating/"),
+    ("../fx-agents-arch/scripts/",                    "scripts/"),
+]
+
 
 def humanise(text: str) -> str:
     """
     The text with each "Felix" now "the human" ("The human" at a sentence start, "'s" kept); the `Felix.AGNT` fixture becomes `Owner.AGNT`
     """
-    return "".join(line_of(line) for line in text.replace("Felix.AGNT", "Owner.AGNT").splitlines(keepends=True))
+    text = text.replace("Felix.AGNT", "Owner.AGNT")
+    for private, public in POINTERS:
+        text = text.replace(private, public)
+    return "".join(line_of(line) for line in text.splitlines(keepends=True))
 
 
 def line_of(line: str) -> str:

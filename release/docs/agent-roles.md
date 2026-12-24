@@ -2,7 +2,7 @@
 
 - What this covers: every role in the suite's work, the function each one serves, and its level, agents and model.
 - Status: a draft that the human and tech-lead are revising. It doesn't become the rule until the human says yes.
-- Once he says yes, `.microspace/AGENTS.md` ("Tiers" and "arch's standing agents") and the `fx-agents-start` skill's roles table are brought into line with it.
+- Once he says yes, the home microspace's `.microspace/AGENTS.md` ("Tiers" and "arch's standing agents") and the `fx-agents-start` skill's roles table are brought into line with it.
 
 
 ## The table

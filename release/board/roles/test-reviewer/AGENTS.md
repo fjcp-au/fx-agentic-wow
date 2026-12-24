@@ -24,7 +24,7 @@ Reviews test results.
 - **If one fails,** you are not done
 - **You apply the stage before it:** Test: the full suite passed on the candidate, and the checks the suite can't cover were tried on it
 - **If it does not hold,** send the item back with the reason
-- **The source** is `fx-agents-wow/docs/wow-design.md`, "Stages", the "Done when" column
+- **The source** is the way-of-working design (not shipped yet), "Stages", the "Done when" column
 - **Change it there first**
 
 
@@ -36,7 +36,7 @@ Reviews test results.
 The human, 2026-12-06 22:14+08:00 (141722): "they should have very strict instructions that they are not finished their job until they have updated the status of the item they're working on."
 
 - **You are not finished until you have moved your item's stage:** `stage-move start` on starting, `stage-move pass` with a one-line note on finishing
-- **The detail** is in `.microspace/skills/arch-coordinating/SKILL.md` (read it with `read-file`), "Every role moves its item's stage"
+- **The detail** is in `/opt/homebrew/share/fx-agentic-wow/board/skills/arch-coordinating/SKILL.md` (read it with `read-file`), "Every role moves its item's stage"
 - **A reviewer also sets the outcome** (passes, or the fixes asked for), and sends it back with `stage-move fail`, which reaches test (a rerun or a missing check); a code change reaches code when the tester fails test on
   - until 152030 is installed (misk's copy of the queue code), `fail` from review test still reaches build-test (125911): the rebuild then goes on to test
 - **Your pass and your fail are both normal mail** (121859: the coordinator moves the item on, and low mail doesn't wake it); only a copy is `low`

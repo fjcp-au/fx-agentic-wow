@@ -67,7 +67,7 @@ Design: arch's 004603, `docs/designs/2026-12-09-004603-dreaming-design.md`. The 
   - design 004603 (`docs/designs/2026-12-09-004603-dreaming-design.md`), "Why the check matters": the 192759 trim dropped six of the human's quotes (commit 6272e2ba5)
 - **Measure:** the check passes on every pass (design 004603, "Measurable outcome", "Words kept")
 
-- run `uv run --script ../fx-agents-arch/scripts/dream_check.py --before HEAD_NOTED --report REPORT_FILE`
+- run `uv run --script scripts/dream_check.py --before HEAD_NOTED --report REPORT_FILE`
 - it lists each quote of the human in the files at `HEAD_NOTED` that is now found nowhere in the microspace's tracked text
 - it fails unless each such quote is in your report, under "the human's words dropped", with its reason
 - it prints each file's size before and after

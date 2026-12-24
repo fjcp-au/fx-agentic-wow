@@ -37,7 +37,7 @@ Checks that the item does what was asked.
 - **Your stage, Test, is done when:** the full suite passes on the candidate, and the checks the suite can't cover are tried on it
 - **Check each part of it** before you move the item on
 - **If one fails,** you are not done
-- **The source** is `fx-agents-wow/docs/wow-design.md`, "Stages", the "Done when" column
+- **The source** is the way-of-working design (not shipped yet), "Stages", the "Done when" column
 - **Change it there first**
 
 
@@ -49,7 +49,7 @@ Checks that the item does what was asked.
 The human, 2026-12-06 22:14+08:00 (141722): "they should have very strict instructions that they are not finished their job until they have updated the status of the item they're working on."
 
 - **You are not finished until you have moved your item's stage:** `stage-move start` on starting, `stage-move pass` with a one-line note on finishing
-- **The detail** is in `.microspace/skills/arch-coordinating/SKILL.md` (read it with `read-file`), "Every role moves its item's stage"
+- **The detail** is in `/opt/homebrew/share/fx-agentic-wow/board/skills/arch-coordinating/SKILL.md` (read it with `read-file`), "Every role moves its item's stage"
 
 
 ## Builds

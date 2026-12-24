@@ -1,7 +1,7 @@
 # Releasing the ways of working
 
 - Covers how `fx-agentic-wow` is tested, released and installed
-- The content's own rules are in [wow-design.md](wow-design.md)
+- The content's own rules are in wow-design.md (not shipped yet)
 
 
 ## What is released
@@ -42,5 +42,7 @@
 
 - Every copy swaps the owner's first name for "the human" ("the human's" for the possessive), capitalised at the start of a sentence
 - Left as they are, because the harness writes and reads them: the data values `felix` and `FELIX`, the key `waiting-on-felix`, and the skill folder `showing-felix-things`
+- Every copy also has each pointer to a private place rewritten to the package's own copy (`POINTERS` in `scripts/humanise.py`)
+- `tests/test_package_pointers.py` fails on a pointer to a place the package doesn't ship
 - `Felix` (capital) is on the private scan list, so a later copy can't bring it back; the licence's copyright line is allowed
 - The drift check expects this difference

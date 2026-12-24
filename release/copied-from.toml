@@ -929,3 +929,12 @@ note  = "the queue copies' provenance and the board copy's generator are describ
 [[edited]]
 paths = ["release/macrospace/AGENTS.md"]
 note  = "one blank line removed before the Night mode heading (two before a heading); the release rehearsal's one-line change"
+
+[[edited]]
+paths = [
+    "release/docs/backlog-queues.md",
+    "release/docs/agent-roles.md",
+    "release/board/skills/arch-coordinating/SKILL.md",
+    "release/macrospace/AGENTS.md",
+]
+note  = "a pointer to a private place now says the home microspace (or links the shipped role reference); the other pointers are rewritten by scripts/humanise.py (POINTERS)"

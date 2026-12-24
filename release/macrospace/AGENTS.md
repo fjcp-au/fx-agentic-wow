@@ -54,7 +54,7 @@ The human, 2026-11-15: every agent's builds and tests run on one 8-core laptop, 
   - only the human declares it, for a named topic, and only he ends it
   - while it lasts, the topic is the only priority anyone has: any agent it needs stops what it is doing at once and works on it
   - no sleeping or long waits (22:17: "If you're in red alert mode, no sleeping for one twenty")
-  - Tech Lead (`arch/tech-lead`) counts each one in `$(macrospace)/fx-agents-arch/docs/logs/red-alerts.md` and files an item to stop it happening again (the human, 22:20: "One of our metrics should be to minimize or eliminate red [alerts]")
+  - Tech Lead (`arch/tech-lead`) counts each one in the home microspace's `docs/logs/red-alerts.md` and files an item to stop it happening again (the human, 22:20: "One of our metrics should be to minimize or eliminate red [alerts]")
 
 
 ## Test before release
@@ -207,7 +207,7 @@ The general rules on branches are in the user-level `AGENTS.md` (shipped by fx-m
 
 The human, 2026-12-09 17:55: a record, not a rule; the sandbox enforces.
 
-- **When a write is refused,** ask for the approval and do the job, then look the file up in `$(macrospace)/fx-agents-arch/docs/editable-file-kinds.md`
+- **When a write is refused,** ask for the approval and do the job, then look the file up in the home microspace's `docs/editable-file-kinds.md`
 - **Outside arch you can't write that record:** mail `arch` the line to add (path, kind, date, a no's reason); arch adds it
 - **The steps and the record** live there, in one place: editable but refused means ask the human; protected means do nothing more; unlisted is protected and noted
 - **Never widen the sandbox yourself**

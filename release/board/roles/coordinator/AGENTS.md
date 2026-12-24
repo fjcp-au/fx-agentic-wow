@@ -2,7 +2,7 @@
 
 Owns the queues of its stages: moves items between stages, briefs and starts transient agents, commits, paces.
 
-Every mention below of the `arch-coordinating` skill means `.microspace/skills/arch-coordinating/SKILL.md`: read it with `read-file`, at the section named. Every `role-reference.md` pointer means `.microspace/skills/arch-coordinating/role-reference.md`, read at the section named.
+Every mention below of the `arch-coordinating` skill means `/opt/homebrew/share/fx-agentic-wow/board/skills/arch-coordinating/SKILL.md`: read it with `read-file`, at the section named. Every `role-reference.md` pointer means `/opt/homebrew/share/fx-agentic-wow/board/skills/arch-coordinating/role-reference.md`, read at the section named.
 
 
 ## Filing an item
