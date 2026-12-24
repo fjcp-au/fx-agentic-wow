@@ -898,3 +898,30 @@ note  = "paths rewritten to release/; conftest pins TZ to Australia/Perth for th
 [[edited]]
 paths = ["every copied text file"]
 note  = "rule every copy applies: the owner's first name becomes 'the human' (capitalised at a sentence start); the data values felix/FELIX, the key waiting-on-felix and the skill folder name showing-felix-things stay, since the harness reads them"
+
+[[split]]
+source  = "fx-microskills/rules/tool-policy-rules.md"
+commit  = "35ca8f6be"
+sha256  = "34023910ae749e4a5f441f91b7354f7cec8169afdd3f65ffbcc26b40659bc88c"
+moves   = "45-77"
+part    = "release/user/rules/tool-practice-rules.md"
+header  = 5
+note    = "the rest of the source stays in misk (step 4 cuts it); the part takes its own name"
+
+[[split]]
+source  = "fx-microskills/skills/fx-macromail-micro-skill/SKILL.md"
+commit  = "35ca8f6be"
+sha256  = "769695f7e5a846e61c58e62b0ec9f1728192c7ccbb194fd9a893172aa55c4111"
+moves   = "30-50"
+part    = "release/user/skills/mail-practice/SKILL.md"
+header  = 13
+note    = "the rest of the source stays in misk (step 4 cuts it); the part takes its own name"
+
+[[split]]
+source  = "fx-microskills/skills/fx-agents-start/SKILL.md"
+commit  = "35ca8f6be"
+sha256  = "235dc2d64738dae9562a4c8f6543413dc1b24c41253b0e91bcde9c094f5ee3cb"
+moves   = "130-242"
+part    = "release/user/skills/agent-practice/SKILL.md"
+header  = 11
+note    = "the rest of the source stays in misk (step 4 cuts it); the part takes its own name"
