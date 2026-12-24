@@ -870,6 +870,8 @@ commit = "78195e3b7"
 path   = "tests/suite"
 source = "fx-microskills/tests"
 commit = "b05d7af16"
+stays  = ["test_check_drift.py", "test_agents_dir.py", "test_cache_report.py", "test_fx_agents_install.py", "test_fx_agents_install_roots.py", "test_links.py", "test_mail_sandbox_rule.py", "test_mail_tools_snapshot.py", "test_mail_wrappers.py", "test_no_links.py", "test_repo_config.py", "test_sandbox.py", "test_shipped_config.py", "test_tool_block.py"]
+added  = ["test_splits.py"]
 note   = "the tests of the moved files; conftest.py paths changed to release/user; a home path in two fixtures changed to an example"
 
 [[edited]]
@@ -877,7 +879,7 @@ paths = ["release/board/scripts/tools/staffing-estimate/staffing_estimate.py", "
 note  = "a hard-coded home path replaced by Path.home() or an example path"
 
 [[left-out]]
-paths = ["every role MEMORY.md (live, written by agents)", "gate and whipcracker roles (empty)", "split files: tool-policy-rules.md, fx-macromail-micro-skill, fx-agents-start", "user-level AGENTS.md parts", "the queue copy made one with arch's (release/user/local-reported-scripts and release/board/scripts still both hold one)"]
+paths = ["every role MEMORY.md (live, written by agents)", "gate and whipcracker roles (empty)", "the harness halves of the split files (they stay in misk)", "the queue copy made one with arch's (release/user/local-reported-scripts and release/board/scripts still both hold one)"]
 
 [[edited]]
 paths = ["release/board/roles/designer/AGENTS.md", "release/board/roles/leadarch/AGENTS.md"]

@@ -3,88 +3,97 @@
 # requires-python = ">=3.14"
 # ///
 """
-Lists every file where the release content and the live file it replaces differ, until the switch-over
+Lists every copy whose source has moved on since `release/copied-from.toml` recorded it
 
-Usage: check-drift.py [--arch DIR] [--macrospace DIR]   (default: fx-agents-arch beside this repo, and the .macrospace beside it)
-Exit 0 when nothing differs, 1 when something does
+Usage: check-drift.py [--suite DIR]   (default: the folder holding the fx-agents repos, ~/Development/fx-agents)
+Exit 0 when nothing moved, 1 when something did, 2 when the record or the sources can't be read
 """
+
 import argparse
+import hashlib
+import subprocess
 import sys
+import tomllib
+
 from pathlib import Path
 
-ROOT    = Path(__file__).resolve().parent.parent
-CONTENT = ROOT / "release"
-SKIP    = {".gitkeep", ".DS_Store", "MEMORY.md"}  # role memory is written live, so it is never released
+
+ROOT   = Path(__file__).resolve().parent.parent
+RECORD = ROOT / "release" / "copied-from.toml"
+SKIP   = {".gitkeep", ".DS_Store", "__pycache__"}
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
-    parser.add_argument("--arch", type=Path)
-    parser.add_argument("--macrospace", type=Path)
+    parser.add_argument("--suite", type=Path, default=Path.home() / "Development" / "fx-agents")
     args = parser.parse_args()
-    arch  = args.arch or find_arch()
-    macro = args.macrospace or arch.parent / ".macrospace"
-    lines = drift(CONTENT, arch, macro)
+    if not RECORD.is_file() or not args.suite.is_dir():
+        print(f"ERROR: need {RECORD} and the suite folder {args.suite}", file=sys.stderr)
+        sys.exit(2)
+    lines = drift(tomllib.loads(RECORD.read_text(encoding="utf-8")), args.suite, ROOT)
     print("\n".join(lines) if lines else "no drift")
     sys.exit(1 if lines else 0)
 
 
-def find_arch() -> Path:
-    for folder in ROOT.parents:
-        if (folder / "fx-agents-arch").is_dir():
-            return folder / "fx-agents-arch"
-    raise SystemExit("ERROR: no fx-agents-arch beside this repo; pass --arch")
-
-
-def pairs(arch: Path, macro: Path) -> list[tuple[str, Path]]:
+def drift(record: dict, suite: Path, root: Path) -> list[str]:
     """
-    Each release path (a file or a folder) and the live path it replaces
+    One line for each copy whose source changed (or went), each tree whose file names differ, and each split whose original changed
     """
-    return [
-        ("AGENTS.md",              macro / "AGENTS.md"),
-        ("roles",                  macro / "roles"),
-        ("rules",                  macro / "rules"),
-        ("arch/roles",             arch / ".microspace" / "roles"),
-        ("arch/skills",            arch / ".microspace" / "skills"),
-        ("docs/ways-of-working.md", arch / "docs" / "ways-of-working.md"),
-    ]
-
-
-def files(path: Path) -> dict[str, Path]:
-    if path.is_file():
-        return {"": path}
-    if not path.is_dir():
-        return {}
-    return {
-        p.relative_to(path).as_posix(): p for p in sorted(path.rglob("*"))
-        if p.is_file() and p.name not in SKIP
-    }
-
-
-def compare(one: Path, other: Path) -> str:
-    try:
-        return "" if one.read_bytes() == other.read_bytes() else "differs:"
-    except OSError:
-        return "unreadable:"
-
-
-def drift(content: Path, arch: Path, macro: Path) -> list[str]:
-    """
-    One line for each file that differs, or is missing on one side
-    """
-    out = []
-    for name, live in pairs(arch, macro):
-        released = files(content / name)
-        current  = files(live)
-        for rel in sorted(released.keys() | current.keys()):
-            label = f"{name}/{rel}".rstrip("/")
-            if rel not in current:
-                out.append(f"only in release: {label}")
-            elif rel not in released:
-                out.append(f"only live:       {label}")
-            elif (verdict := compare(released[rel], current[rel])):
-                out.append(f"{verdict:<17}{label}")
+    out  = [line for entry in record.get("file", []) if (line := moved(entry, suite))]
+    out += [line for entry in record.get("tree", []) if (line := moved(entry, suite))]
+    out += [line for entry in record.get("tree", []) for line in names(entry, suite, root)]
+    out += [line for entry in record.get("split", []) if (line := changed(suite / entry["source"], entry["sha256"], entry["part"]))]
+    for entry in record.get("sections", []):
+        for source, sha in zip(entry["sources"], entry["sha256"], strict=True):
+            if line := changed(config_path(source), sha, entry["part"]):
+                out.append(line)
     return out
+
+
+def config_path(name: str) -> Path:
+    return Path.home() / ".config" / "fx-agents" / name.removeprefix("user-config/")
+
+
+def changed(source: Path, sha: str, part: str) -> str:
+    try:
+        now = hashlib.sha256(source.read_bytes()).hexdigest()
+    except OSError:
+        return f"source gone:     {source} (for {part})"
+    return "" if now == sha else f"source changed:  {source} (for {part})"
+
+
+def moved(entry: dict, suite: Path) -> str:
+    """
+    The line for one copied file or tree whose source differs from the recorded commit (or sha256); empty when it does not
+    """
+    source = suite / entry["source"]
+    if not source.exists():
+        return f"source gone:     {entry['source']}"
+    if "commit" not in entry:
+        return changed(source, entry.get("sha256", ""), entry.get("path", ""))
+    parts = Path(entry["source"]).parts
+    done  = subprocess.run(["git", "-C", str(suite / parts[0]), "diff", "--quiet", entry["commit"], "--", str(Path(*parts[1:]))], capture_output=True)
+    match done.returncode:
+        case 0:
+            return ""
+        case 1:
+            return f"source changed:  {entry['source']} since {entry['commit']} (copy: {entry.get('path', '')})"
+        case _:
+            return f"unreadable:     {entry['source']} at {entry['commit']}"
+
+
+def names(entry: dict, suite: Path, root: Path) -> list[str]:
+    """
+    Files only on one side of a copied tree (less its `stays` in the source and `added` in the copy), since a tree is edited and its contents can't be compared whole
+    """
+    one, other = suite / entry["source"], root / entry["path"]
+    if not one.is_dir() or not other.is_dir():
+        return []
+    left  = {p.relative_to(one).as_posix() for p in one.rglob("*") if p.is_file() and not SKIP & set(p.parts)}
+    right = {p.relative_to(other).as_posix() for p in other.rglob("*") if p.is_file() and not SKIP & set(p.parts)}
+    left  -= set(entry.get("stays", []))
+    right -= set(entry.get("added", []))
+    return [f"only in source:  {entry['source']}/{name}" for name in sorted(left - right)] + [f"only in copy:    {entry['path']}/{name}" for name in sorted(right - left)]
 
 
 if __name__ == "__main__":
