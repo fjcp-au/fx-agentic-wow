@@ -371,11 +371,6 @@ source = "fx-agents-arch/macrospace/roles/coding/config.toml"
 commit = "927e77b67"
 
 [[file]]
-path = "release/macrospace/roles/dreamer/AGENTS.md"
-source = "fx-agents-arch/macrospace/roles/dreamer/AGENTS.md"
-commit = "927e77b67"
-
-[[file]]
 path = "release/macrospace/roles/review/AGENTS.md"
 source = "fx-agents-arch/macrospace/roles/review/AGENTS.md"
 commit = "927e77b67"
@@ -814,7 +809,7 @@ paths = ["release/board/scripts/tools/staffing-estimate/staffing_estimate.py", "
 note  = "a hard-coded home path replaced by Path.home() or an example path"
 
 [[left-out]]
-paths = ["every role MEMORY.md (live, written by agents)", "gate and whipcracker roles (empty)", "the harness halves of the split files (they stay in misk)"]
+paths = ["every role MEMORY.md (live, written by agents)", "gate and whipcracker roles (empty)", "the dreamer role (it runs scripts/dream_check.py, which arch never committed)", "the harness halves of the split files (they stay in misk)"]
 
 [[edited]]
 paths = ["release/board/roles/designer/AGENTS.md", "release/board/roles/leadarch/AGENTS.md"]
