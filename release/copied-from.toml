@@ -925,3 +925,7 @@ note  = "one queue copy for both places: arch's file (the later work) with misk'
 [[edited]]
 paths = ["release/user/local-reported-scripts/README.md"]
 note  = "the queue copies' provenance and the board copy's generator are described; the rest is misk's text"
+
+[[edited]]
+paths = ["release/macrospace/AGENTS.md"]
+note  = "one blank line removed before the Night mode heading (two before a heading); the release rehearsal's one-line change"

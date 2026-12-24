@@ -257,7 +257,6 @@ The human, 2026-12-10 19:26 and 19:27+08:00, from 103836 (cache writes per read 
   - **a restart alone is not a cold start** (the human, 2026-12-22, from the log of his 01:42 FXMacroscope restart): an agent whose prompt is unchanged and that called within the hour reads its cache after a restart; only a changed prompt or an hour's gap writes it afresh
 
 
-
 ## Night mode: check the Mac before the human leaves
 
 - **Why:** the human, 2026-12-16 09:52: "when I say it's night mode, you check that I've got the laptop plugged in and the HDMI dongle plugged in"; on 2026-12-15 the Mac slept from 23:11 on battery, so the night's work mostly paused
