@@ -925,3 +925,10 @@ moves   = "130-242"
 part    = "release/user/skills/agent-practice/SKILL.md"
 header  = 11
 note    = "the rest of the source stays in misk (step 4 cuts it); the part takes its own name"
+
+[[sections]]
+sources = ["user-config/AGENTS.md", "user-config/AGENTS.local.md"]
+sha256  = ["4d4dc987fd4c2857ecc01e6873dcf6c6ded5855f3ebc54034ca3adc029658da2", "0a0adc4aaf45f516c6c39ee3cfb45a59d33e31d6babbc7fade705dcff0b06e44"]
+part    = "release/user/rules/ways-of-working-rules.md"
+taken   = ["Documentation", "General guidance", "Plain words, and few of them", "Keep your context lean", "Clear your context at an item's end", "Show your progress", "Do it yourself", "Approvals and repeated jobs: is it a script?", "When the logs can't tell you, improve them", "Formatting chat replies", "Language and terminology", "Why you're hearing this (AGENTS.local.md)"]
+left    = "Your name, About the human, Your actions are audited, The emergency provider, Dates and times (a machine's own zone), Macromail: they describe the harness or one person and stay at the user level"
