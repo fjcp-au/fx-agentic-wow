@@ -30,3 +30,4 @@ docs/release.md	Felix
 tests/test_scan.py	Felix
 release/user/rules/tool-practice-rules.md	micah@ai.fjcp.au
 scripts/humanise.py	Felix
+tests/test_check_drift.py	t@example.com
