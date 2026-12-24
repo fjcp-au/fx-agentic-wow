@@ -2,7 +2,7 @@
 created: 2026-12-25 00:31:52+11:00
 status: doing
 priority: high
-tags: [imp, wow, app-neither, review-code-done]
+tags: [imp, wow, app-neither, build-test-todo]
 ---
 
 # Run the board copy's own tests under the board's names
@@ -77,3 +77,4 @@ tags: [imp, wow, app-neither, review-code-done]
 - 2026-12-25 01:35+11:00: wow/bli-133152-code-reviewer: review started
 - 2026-12-25 01:35+11:00: wow/bli-133152-code-reviewer: Code review passed: matches design; file is tests/suite/ not tests/ (fine: needs the suite). Not run by me; build-test must confirm the hand-edit case fails.
 - 2026-12-25 01:35+11:00: wow/bli-133152-code-reviewer: Verdict: pass. One file, 93 lines, matches design; skipped list equals review notes; hand-edit case present. Deviation: file is tests/suite/test_board_copy.py, not tests/. No architecture review needed.
+- 2026-12-25 01:58+11:00: tester: commit 40aa348, test_board_copy.py 3 passed in 168s (unsandboxed, slot claimed/freed); inside it the mirrored queue tests 1262 passed, 4 skipped, 4 deselected. Hand-edit case (LIMITS line changed in a tmp_path copy only) fails the queue tests as required; git status clean. Not tried: stage-move refused me (item in build-test-todo is engineer's); build-test-done/test moves need the coordinator.
