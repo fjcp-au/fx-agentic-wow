@@ -1,7 +1,7 @@
 ---
 created: 2026-12-25 05:00:00+11:00
 status: todo
-priority: none
+priority: immediate
 tags: [bug, wow]
 ---
 
@@ -11,7 +11,7 @@ tags: [bug, wow]
 ## What
 
 - `tests/suite/conftest.py` imports `_sandbox` (and friends) from `~/Development/fx-agents/fx-microskills`, so a public user's test run fails, and the sandboxed run fails here too.
-- Suggested priority: top. Fix before the next release of fx-agentic-wow.
+- Priority: immediate; blocks 094500 (immediate). Fix only the minimum. Fix before the next release of fx-agentic-wow.
 - Found by the 133152 rehearsal's tester
 
 ## Test
