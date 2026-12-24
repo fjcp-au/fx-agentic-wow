@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib     import Path
 from typing   import Any, Callable, Self
 
+import backlog
+
 type Reply = dict[str, Any]
 
 HOST          = "127.0.0.1"
@@ -233,9 +235,11 @@ def port_of(root: Path | None = None) -> int:
         path = folder / PORT_FILE
         if path.is_file():
             try:
-                return int(path.read_text(encoding="utf-8").strip())
-            except (OSError, ValueError) as error:
+                return int(backlog.read_nofollow(path).strip())
+            except OSError as error:
                 raise Refused(f"can't read maha's port from {path}: {error}", NO_PORT) from error
+            except ValueError as error:
+                raise Refused(f"can't read maha's port from {path}: it is not a number", NO_PORT) from error
         if path.parent.is_dir():
             break  # the port file belongs to the nearest macrospace
     raise Refused("maha is not sharing: no .macrospace/share-port.local (start sharing in FXMacroscope)", NO_PORT)

@@ -356,7 +356,7 @@ def test_the_backlog_folder_comes_from_queues_home_and_is_required(tmp_path: Pat
         _arch.queues_home(tmp_path)
 
 
-def test_the_fill_pass_opens_nothing_through_a_link(tmp_path: Path) -> None:
+def test_the_fill_pass_opens_nothing_through_a_link(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import subprocess
     import sys
     from types import SimpleNamespace
@@ -396,7 +396,10 @@ def test_the_fill_pass_opens_nothing_through_a_link(tmp_path: Path) -> None:
     target.write_text('{"items": {"000001": {}}}', encoding="utf-8")
     assert _queue_fill.State.from_path(state) == _queue_fill.State()
 
-    # the pass lock: a link stops the pass
+    # the pass lock: a link stops the pass (the process clock is reset and the sandbox check off, so the pass reaches the lock in any order of tests)
+    import time
+    monkeypatch.setattr(_queue_fill.queues, "STARTED", time.monotonic())
+    monkeypatch.setattr(_queue_fill.queue_start, "sandboxed", lambda: False)
     out = tmp_path / "out"
     out.mkdir()
     (out / _queue_fill.PASS_LOCK).symlink_to(target)

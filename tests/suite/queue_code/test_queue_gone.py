@@ -11,11 +11,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "release" / "user" / "local-reported-scripts"))
 
-import _queue_check as queue_check    # noqa: E402
-import _queue_fill as queue_fill      # noqa: E402
-import _queue_retire as queue_retire  # noqa: E402
-import _queue_stalls as stalls        # noqa: E402
-import _queues as queues              # noqa: E402
+import _queue_check as queue_check             # noqa: E402
+import _queue_fill as queue_fill              # noqa: E402
+import _queue_retire as queue_retire            # noqa: E402
+import _queue_stalls as stalls  # noqa: E402
+import _queues as queues                  # noqa: E402
 from test_queues import load, mail, paths, write_item  # noqa: E402,F401
 
 STAMP = "2026-12-10-100000+0800-"
@@ -124,7 +124,7 @@ def test_a_hand_off_mails_its_sender_after_5_minutes_and_the_coordinator_after_2
 
 
 @pytest.mark.parametrize("lead", sorted(queues.LEADS))
-def test_a_hand_off_with_no_package_or_from_a_lead_goes_to_the_coordinator(lead: str, paths: queues.Paths, home: Packages, mail: list[tuple[str, str, str]]) -> None:
+def test_a_hand_off_with_no_package_or_from_a_lead_goes_to_the_coordinator(paths: queues.Paths, home: Packages, mail: list[tuple[str, str, str]], lead: str) -> None:
     handoff(paths, 6, "bli-000011-designer")
     load(paths).flag_stalls(datetime.now().astimezone())
     home.add(lead)

@@ -74,18 +74,18 @@ class Starts:
 
 
 STARTS: dict[Queue, Starts] = {
-    "analyse":         Starts("analyst",           "analyst",         "arch", "medium", "Analyse the item: write the analysis under docs/analyses/ and name it in the Plan."),
+    "analyse":         Starts("analyst",           "analyst",           "arch", "medium", "Analyse the item: write the analysis under docs/analyses/ and name it in the Plan."),
     "review-analysis": Starts("analysis-reviewer", "analysis-reviewer", "arch", "",       "Review the analysis the Plan names (written by {doer}); write the review under docs/reviews/."),
-    "design":          Starts("designer",          "designer",        "arch", "medium", "Design the item: write the design under docs/designs/ and name it in the Plan."),
-    "review-design":   Starts("design-reviewer",   "design-reviewer", "arch", "large",  "Review the design the Plan names (written by {doer}) with the arch-reviewing-designs skill; write the review under docs/reviews/."),
-    "review-arch":     Starts("arch-reviewer",     "review",          "arch", "",       "Review the design for layering and cross-repo agreement (written by {doer}); write the review under docs/reviews/."),
-    "code":            Starts("engineer",          "coding",          "repo", "",       "You are the item's engineer and its build engineer: work only in your worktree {worktree}, and mail your first piece to {coordinator} when it is committed."),
-    "review-code":     Starts("code-reviewer",     "review",          "repo", "",       "Review the engineer's code ({doer}, worktree {worktree}); mail findings to the engineer directly."),
-    "build-test":      Starts("engineer",          "coding",          "repo", "",       "You are the item's build engineer: work in {worktree}, claim a build slot with `build-queue`, run the build and the tests there, free the slot, then pass or fail the item."),
-    "test":            Starts("tester",            "tester",          "arch", "medium", "Test the built item (engineer: {doer}): review the build's results and try the behavior where you can; run the full suite, and for a bug fix its test on the commit before the fix (it fails) and on the fix (it passes); you build nothing and take no build slot (the test stage needs none)."),
-    "review-test":     Starts("test-reviewer",     "test-reviewer",   "arch", "",       "Review the test (tester: {doer}): read the item, the diff and its tests before you pass, and name in the pass note what you checked."),
-    "build-release":   Starts("publisher",         "publisher",       "arch", "",       "You are the item's publisher: build its release as your role and arch-coordinating's \"The publisher\" say.", copy=True),
-    "publish":         Starts("publisher",         "publisher",       "arch", "",       "You are the item's publisher: publish its release with `publish-release`, then pass publish with `stage-move`."),
+    "design":          Starts("designer",          "designer",          "arch", "medium", "Design the item: write the design under docs/designs/ and name it in the Plan."),
+    "review-design":   Starts("design-reviewer",   "design-reviewer",   "arch", "large",  "Review the design the Plan names (written by {doer}) with the arch-reviewing-designs skill; write the review under docs/reviews/."),
+    "review-arch":     Starts("arch-reviewer",     "review",            "arch", "",       "Review the design for layering and cross-repo agreement (written by {doer}); write the review under docs/reviews/."),
+    "code":            Starts("engineer",          "coding",            "repo", "",       "You are the item's engineer and its build engineer: work only in your worktree {worktree}, and mail your first piece to {coordinator} when it is committed."),
+    "review-code":     Starts("code-reviewer",     "review",            "repo", "",       "Review the engineer's code ({doer}, worktree {worktree}); mail findings to the engineer directly."),
+    "build-test":      Starts("engineer",          "coding",            "repo", "",       "You are the item's build engineer: work in {worktree}, claim a build slot with `build-queue`, run the build and the tests there, free the slot, then pass or fail the item."),
+    "test":            Starts("tester",            "tester",            "arch", "medium", "Test the built item (engineer: {doer}): review the build's results and try the behavior where you can; run the full suite, and for a bug fix its test on the commit before the fix (it fails) and on the fix (it passes); on a pass, run `queues tested ID COMMIT TREE` so build release releases only that tree (164849); you build nothing and take no build slot (the test stage needs none)."),
+    "review-test":     Starts("test-reviewer",     "test-reviewer",     "arch", "",       "Review the test (tester: {doer}): read the item, the diff and its tests before you pass, and name in the pass note what you checked."),
+    "build-release":   Starts("publisher",         "publisher",         "arch", "",       "You are the item's publisher: build its release as your role and arch-coordinating's \"The publisher\" say.", copy=True),
+    "publish":         Starts("publisher",         "publisher",         "arch", "",       "You are the item's publisher: publish its release with `publish-release`, then pass publish with `stage-move`."),
     "install":         Starts("", "", "arch", "", "Install the release of each item in the run, as your role says. Move a failed one back with `queues.py move ID install-todo --force --note WHY`. Then run `queues.py batch install pass`.", standing=True),
     "regression":      Starts("", "", "arch", "", "Run it as arch-coordinating's \"The regression run\" says, then `queues.py batch regression pass`.", standing=True),
     "switch-over":     Starts("", "", "arch", "", "Switch the item over as arch-coordinating's `role-reference.md`, \"Switch over, small items, items in several repos\", says. Then move it to switch-over-done.", standing=True),
@@ -111,7 +111,7 @@ The board has started you for {stage}. The item stays in {stage}-todo until you 
 - Claim a slot with `build-queue`, then end your turn: mail wakes you with "go" when it is granted.
 - On go, run `stage-move start {id}`; if the item is already in {stage}-doing (the board moved it), go on.
 - {line}
-- The item: {path}; read its Plan first.
+- The item: {path}; read its Plan first. If the Plan says to move a pin, do it first, then build.
 - Read your role's instructions ({role}) and follow them.
 - Finish with `stage-move pass {id}` (or `stage-move fail {id}` to send it back), then mail "{id} {stage}: ready" to {coordinator}.
 """
@@ -123,7 +123,7 @@ BRIEF = """\
 The board has started you for {stage}, and has already moved the item to {stage}-doing: never run `stage-move start`.
 
 - {line}
-- The item: {path}; read its Plan first. If the Plan says to move a pin, do it first, then build.
+- The item: {path}; read its Plan first.
 - Read your role's instructions ({role}) and follow them.
 - Finish with `stage-move pass {id}` (or `stage-move fail {id}` to send it back), then mail "{id} {stage}: ready" to {coordinator}.
 """
@@ -277,6 +277,9 @@ class Fill:
     def base(self) -> Path:
         return self.root or self.queues.paths.backlog.parents[1]
 
+    def microspaces(self) -> dict[str, Path]:
+        return self.spaces(self.base) if self.spaces else self.queues.microspaces()  # 190029: the pass shares its queues' one lookup
+
     @property
     def path(self) -> Path:
         return self.queues.paths.out / STATE_FILE
@@ -291,6 +294,8 @@ class Fill:
         """
         if _red_alert.on():  # 090533: nothing starts while a Red Alert is on, and no outage is written
             return "a Red Alert is on: no fill pass runs\n"
+        if self.token is None and queue_start.sandboxed():  # 053633: before the lock and any write, so no outage is recorded for the host's passes
+            raise queues.QueueError("a fill pass can't read the Keychain in the sandbox: use the `queues` tool, `fill`, which runs on the host")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         marker = self.path.with_name(AGAIN)
         out    = ""
@@ -383,7 +388,7 @@ class Fill:
             self.cached = error
             self.save(state)
             return
-        spaces = (self.spaces or queue_retire.microspaces)(self.base)
+        spaces = self.microspaces()
         homes  = {item.full_id: home for item, stage in lapsed if (home := self.home(Pick(item, stage, False), spaces)) is not None}
         self.read_stops(port, self.cached, spaces, {each.space for each in everyone} | set(homes.values()))
         if isinstance(self.cached, queue_start.Refused):  # a stale token: the outage is raised, so the board stops asking and one alert is sent
@@ -595,7 +600,7 @@ class Fill:
             chosen    += self.bundles(fresh, control, fresh_ones, None if control.cap is None else max(free, 0)) if control.bundle > 1 and not control.batch else [(item, record, ()) for item, record in fresh_ones[:max(free, 0)]]
             if stage in REPO_STAGES:
                 self.note_by_hand(fresh, state, stage, None if control.cap is None else free, kept, notices)
-            taken   = chosen[:1] if control.batch else chosen
+            taken = chosen[:1] if control.batch else chosen
             skipped = [f"{each.id}:{self.why_skipped(fresh, each, stage, self.record(state, fresh, each, stage))}" for each in fresh.ready(stage) if each.full_id not in {pick.full_id for pick, _, _ in taken}]
             self.report.append(f"{stage} free={'any' if control.cap is None else free} started=[{','.join(pick.id for pick, _, _ in taken)}] skipped=[{','.join(skipped)}]")
             for item, record, members in taken:
@@ -607,24 +612,6 @@ class Fill:
                 kept[ident] = record
         state.items = kept
         return picks
-
-    def note_by_hand(self, fresh: "queues.Queues", state: State, stage: Queue, places: int | None, kept: dict[str, Record], notices: list[tuple[backlog.Item, Queue]] | None) -> None:
-        """
-        175834: walks the ready items in order: a start-able one takes a place; a by-hand one that finds a place left, and was not told lately, is a notice.
-        """
-        for item in fresh.ready(stage):
-            record = self.record(state, fresh, item, stage)
-            if record.pending or record.started:
-                continue
-            if not fresh.building(item) and record.tries < TRIES and self.fillable(fresh, item, stage):
-                places = places if places is None else places - 1
-            elif queues.is_by_hand(item) and not fresh.building(item) and record.tries < TRIES and (places is None or places > 0) and not self.told(record):
-                kept[item.full_id] = replace(record, held=self.now().isoformat(timespec="seconds"))
-                if notices is not None:
-                    notices.append((item, stage))
-
-    def told(self, record: Record) -> bool:
-        return bool(record.held) and self.now() - datetime.fromisoformat(record.held) < BY_HAND_EVERY
 
     def lapsed(self, fresh: "queues.Queues", state: State, stage: Queue) -> list[tuple[backlog.Item, Record]]:
         """
@@ -688,6 +675,24 @@ class Fill:
     def waited(self, group: list[tuple[backlog.Item, Record]], control: "queues.Control") -> bool:
         oldest = min((record.key for _, record in group if record.key), default="")
         return bool(oldest) and (self.now() - datetime.fromisoformat(oldest)).total_seconds() >= control.bundle_wait * 60
+
+    def note_by_hand(self, fresh: "queues.Queues", state: State, stage: Queue, places: int | None, kept: dict[str, Record], notices: list[tuple[backlog.Item, Queue]] | None) -> None:
+        """
+        Walks the ready items in order: a start-able one takes a place; a by-hand one that finds a place left, and has not been told, is a notice.
+        """
+        for item in fresh.ready(stage):
+            record = self.record(state, fresh, item, stage)
+            if record.pending or record.started:
+                continue
+            if not fresh.building(item) and record.tries < TRIES and self.fillable(fresh, item, stage):
+                places = places if places is None else places - 1
+            elif queues.is_by_hand(item) and not fresh.building(item) and record.tries < TRIES and (places is None or places > 0) and not self.told(record):
+                kept[item.full_id] = replace(record, held=self.now().isoformat(timespec="seconds"))
+                if notices is not None:
+                    notices.append((item, stage))
+
+    def told(self, record: Record) -> bool:
+        return bool(record.held) and self.now() - datetime.fromisoformat(record.held) < BY_HAND_EVERY
 
     def record(self, state: State, fresh: "queues.Queues", item: backlog.Item, stage: Queue) -> Record:
         key   = self.key(fresh, item)
@@ -780,7 +785,7 @@ class Fill:
             return None
         spaces: dict[str, Path] = {}
         if any(pick.stage in REPO_STAGES for pick in picks):
-            spaces = (self.spaces or queue_retire.microspaces)(self.base)
+            spaces = self.microspaces()
             if not spaces:
                 self.shared(state, picks, NO_MAP, "the microspace map is empty (fx-macromail addresses failed), so no repo's microspace is known", lines)
                 return None
@@ -961,9 +966,8 @@ class Fill:
                 address = f"{job.microspace}/{job.name}"
                 if self.moved(state, outcome, address, False, lines):
                     self.moved_members(job, address, lines)
-                    if not job.pick.carried:
-                        self.brief(job, address, lines)
-                    elif STARTS[job.pick.stage].copy:  # the start timed out, so its copy was never sent
+                    self.brief(job, address, lines, job.pick.carried)
+                    if job.pick.carried and STARTS[job.pick.stage].copy:  # the start timed out, so its copy was never sent
                         self.copy(job, lines)
             case "timeout":
                 state.items[item.full_id] = replace(record, pending=True)
@@ -1012,11 +1016,18 @@ class Fill:
         item = job.pick.item
         self.say(lines, queues.RECIPIENTS[job.pick.stage], f"{item.id} {job.pick.stage}: the board has started {job.microspace}/{job.name}", job.task)
 
-    def brief(self, job: Job, address: str, lines: list[str]) -> None:
-        # a leftover agent of an earlier spell (after a send-back): wake it with the brief, copied to the coordinator
-        item = job.pick.item
-        where = "told it to wait for a slot in todo" if job.pick.stage in queues.HEAVY_STAGES else "moved it to doing"
-        self.say(lines, address, f"{item.id} {job.pick.stage}: the board has {where}", job.task, cc=(queues.RECIPIENTS[job.pick.stage],))
+    def brief(self, job: Job, address: str, lines: list[str], carried: bool) -> None:
+        # an agent already there: wake it with the brief, copied to the coordinator; 070741: a brief to a returning agent says new round, a carried one (started moments ago) says carry on
+        item  = job.pick.item
+        stage = job.pick.stage
+        heavy = stage in queues.HEAVY_STAGES
+        where = "told it to wait for a slot in todo" if heavy else "moved it to doing"
+        what  = f"told you to wait for a slot in {stage}-todo" if heavy else f"moved {item.id} to {stage}-doing"
+        if carried:
+            opening, subject = f"The board has {what}; if you are already on it, carry on.", f"{item.id} {stage}: the board has {where}"
+        else:
+            opening, subject = f"New round: the board {what} at {self.now().isoformat(timespec='seconds')}. Any verdict you gave this item earlier is out of date. Do this stage's work again from the item's current state.", f"{item.id} {stage}: new round, the board has {where}"
+        self.say(lines, address, subject, f"{opening}\n\n{job.task}", cc=(queues.RECIPIENTS[stage],))
 
     def failed(self, state: State, record: Record, outcome: Outcome, lines: list[str]) -> None:
         job, item = outcome.job, outcome.job.pick.item

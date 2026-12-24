@@ -4,6 +4,7 @@ Start a worker by command, over maha's loopback client protocol (`queue-start`):
 The sharing token is read from the Keychain and goes to 127.0.0.1 only, in the Authorization header.
 """
 
+import ctypes
 import http.client
 import json
 import os
@@ -200,6 +201,19 @@ def agent_stops(client: "Client", macrospace: Path, location: str, code: str) ->
     082129: the packages in a microspace whose agent stopped itself; a stop by the human or by another agent was meant.
     """
     return {path for path, each in agent_presence(client, macrospace, location, code).items() if each.self_stop}
+
+
+def sandboxed() -> bool:
+    """
+    053633: true when this process runs inside the macOS sandbox, which can't read the Keychain; false when it can't tell.
+    """
+    try:
+        check          = ctypes.CDLL("/usr/lib/libSystem.B.dylib").sandbox_check
+        check.restype  = ctypes.c_int
+        check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+        return check(os.getpid(), None, 0) != 0
+    except (OSError, AttributeError):
+        return False
 
 
 def keychain_token() -> str:

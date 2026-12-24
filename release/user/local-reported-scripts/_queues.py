@@ -3,7 +3,7 @@
 Stage queues for arch's backlog: every open item sits in one stage queue, each open for a priority and above, with a limit.
 A stage starts an item when its doing is under its limit and its entrance admits the item (232238).
 To be promoted into pbl-tools. pbl-tools stays the only writer of items (this calls it), except append_plan, which adds a line to an item's Plan section.
-Usage: queues.py show [STAGE] | next STAGE [--all | --entrance] | needs-human [ID [--clear]] | priority ID P | pause [ID [--clear]] | wait-on [ID TARGET | ID --clear [TARGET]] | split ID REPO... | drop ID | move ID STAGE[-STATE] [--force] [--merged BRANCH]... [--note TEXT] | size ID small|full [--note TEXT] | close ID [--merged BRANCH]... [--note TEXT] | entrance QUEUE PRIORITY|ubermax | limit QUEUE none|N | limits on|off | board | snapshot | waits [--since TIME] [--until TIME] | migrate [--dry-run] | start ID | pass ID | fail ID | claim CODE/NAME | push ID [--note TEXT] | sweep | notify STAGE on|off | advance STAGE on|off | pull STAGE on|off | active STAGE on|off | fill STAGE on|off | fill [retry]
+Usage: queues.py show [STAGE] | next STAGE [--all | --entrance] | needs-human [ID [--clear]] | priority ID P | pause [ID [--clear]] | wait-on [ID TARGET | ID --clear [TARGET]] | split ID REPO... | drop ID | move ID STAGE[-STATE] [--force] [--merged BRANCH]... [--note TEXT] | size ID small|full [--note TEXT] | close ID [--merged BRANCH]... [--note TEXT] | entrance QUEUE PRIORITY|ubermax | limit QUEUE none|N | limits on|off | board | snapshot | waits [--since TIME] [--until TIME] | migrate [--dry-run] | start ID | pass ID | fail ID | claim CODE/NAME | push ID [--note TEXT] | sweep | stalls | notify STAGE on|off | advance STAGE on|off | pull STAGE on|off | active STAGE on|off | fill STAGE on|off | fill [retry]
 """
 
 import argparse
@@ -33,6 +33,7 @@ import _backlog as backlog
 import _build_chart as build_chart
 import _build_state as build_state
 import _queue_archive as queue_archive
+import _queue_board as queue_board
 import _queue_retire as queue_retire
 
 try:
@@ -56,6 +57,7 @@ QUEUES:     tuple[Queue, ...]    = STAGES
 HEAVY:      str                  = "heavy"
 LIMITS:     str                  = "limits"
 BOUNDS:     str                  = "bounds"
+STALLS_SECTION: str = "stalls"  # 103504: stall mail settings in queues.toml: mail-budget, mail-timeout (seconds)
 FILL_SECTION: str   = "fill"    # 112945: fill's own settings in queues.toml: act-per-pass
 SPAN_KEYS: tuple[str, ...] = ("act-after", "tell-after")  # 112945: whole minutes, in every stage section
 EXPERIMENTS_FILE: str            = "experiments.jsonl"
@@ -95,6 +97,8 @@ CONFIG:     Path                 = ROOT.parent.parent / ".macrospace"
 INSTALLED:  Path                 = Path.home() / ".config" / "fx-agents" / "reported-scripts.local"
 REPOS:      Path                 = ROOT.parent.parent
 SWEEP_FILE: str                  = "sweep.json"
+BEAT_FILES: dict[str, str]       = {"sweep": SWEEP_FILE, "board": "board.json", "stalls": "stalls.json"}  # 103504: each loop row beats in its own file
+BEAT_EFFECT: dict[str, str]      = {"sweep": "nothing has set stages from facts or written check.txt since then", "board": "nothing has redrawn the chart since then", "stalls": "no stall or agent notice has been sent since then"}
 SWEEP_STALE: timedelta           = timedelta(minutes=2)
 DISK_PATH:  str                  = "/System/Volumes/Data"
 DISK_WARN_GIB: int               = 30
@@ -104,6 +108,7 @@ DISK_UNREAD: str                 = "the disk's free space can't be read"
 LOOP_TOLD:  str                  = "arch/coord-code"
 LOOP_LINE:  str                  = "the coordinator role's AGENTS.md, \"The board and the chart\""
 READ_ONLY:  tuple[str, ...]      = ("show", "next", "waits", "measures", "check")
+NO_REQUEST: tuple[str, ...]      = (*READ_ONLY, "board", "stalls", "sweep", "build-chart", "snapshot")  # 112554: these change no board data, or draw themselves
 MEASURES_CACHE: str              = "measures-baseline.json"
 MEASURES_FILE:  str              = "measures.txt"
 MEASURES_FOR:   int              = 600
@@ -114,7 +119,7 @@ DRAWING:    list[str]            = []
 DRAW_AFTER_MOVE: bool            = True
 # 052127: only the copy beside the backlog it serves (arch's scripts/queues.py) draws and sweeps; misk's reported copy never does, so a fix waiting for its resync can't flip the chart. From __file__, not ROOT, and set once at import: misk's _arch.point_queues rebinds ROOT to arch's docs/
 DRAWS: bool                      = (Path(__file__).resolve().parent / "product-backlog").is_dir()
-NOT_DRAWN: str                   = "not drawn: only arch's scripts/queues.py draws the board and charts; its sweep redraws within a minute"
+NOT_DRAWN: str                   = "not drawn: only arch's scripts/queues.py draws the board and charts; its board loop redraws it"
 RETIRE_AFTER_MOVE: bool          = True
 RETIRE_FILE: str                 = "retire-sweep.json"
 RETIRE_EVERY: timedelta          = timedelta(minutes=10)
@@ -150,16 +155,16 @@ BY_PUSH:    str                  = "push"
 BY_FORCE:   str                  = "force"
 BY_FILL:    str                  = "fill"
 BY_BATCH:   str                  = "batch"
-NOT_WORK:   tuple[str, ...]      = (BY_FILL, BY_MOVE, BY_SWEEP, BY_FORCE)
 PUSHED:     str                  = "pushed"
+STARVED_AFTER: timedelta         = timedelta(hours=24)  # 175655: a full item waiting this long in a stage goes ahead of small ones
 MAIL_OWED:  str                  = "the notice is still owed"
 FLAGS_FILE: str                  = "agent-flags.jsonl"
 STALLS_FILE: str                 = "stall-flags.jsonl"
 SETTING_MISSING: str             = "setting-missing"  # 112945: the `at` and level of a stall-flags line for a missing queues.toml key; SETTING_RESTORED ends the stay
 SETTING_RESTORED: str            = "setting-restored"
 AGENT_NAME                       = re.compile(r"^\d{4}-\d\d-\d\d-\d{6}[+-]\d{4}-(.+)$")
-NUMBERED_ROLE                    = re.compile(r"(?!bli-)[a-z]+-\d+")
 LEADS                            = frozenset({"lead-arch", "tech-lead", "wow-lead", "flow-lead"})  # 093844: old names stay, because moves.jsonl keeps them
+NUMBERED_ROLE                    = re.compile(r"(?!bli-)[a-z]+-\d+")
 SWITCHES:   tuple[str, ...]      = ("notify", "advance", "pull", "active", "fill")
 # 054812: a stage with no section in queues.toml reads as these, not fully open: items gather at regression until the human opens it; human review (031430) reads as off, so misk's older queue-controls dropping its section leaves it off
 SECTION_DEFAULTS: dict[Queue, dict[str, object]] = {"regression": {"open-for": "ubermax", "limit": "none", "notify": True, "advance": True, "batch": True},
@@ -168,6 +173,7 @@ SECTION_DEFAULTS: dict[Queue, dict[str, object]] = {"regression": {"open-for": "
 PULL_WORK:  dict[Queue, str]     = {"code": "lead-eng", "review-code": "lead-eng", "review-test": "lead-eng"}
 PULL_ROLES: dict[Queue, str]     = {"code": r"lead-eng", "review-code": r"lead-eng", "review-test": r"test-reviewer-\d+"}
 POOL_STAGES: tuple[Queue, ...]   = ("review-test",)
+NOT_WORK:   tuple[str, ...]      = (BY_FILL, BY_MOVE, BY_SWEEP, BY_FORCE)
 # 175836: the roles whose work each stage is; a move by an item agent (bli-ID-ROLE) of another role is refused; a stage not listed has no item-agent role
 STAGE_ROLES: dict[Queue, frozenset[str]] = {"analyse": frozenset({"analyst", "investigator"}), "review-analysis": frozenset({"analysis-reviewer"}), "design": frozenset({"designer"}),
                                             "review-design": frozenset({"design-reviewer"}), "review-arch": frozenset({"arch-reviewer"}), "code": frozenset({"engineer"}),
@@ -175,9 +181,9 @@ STAGE_ROLES: dict[Queue, frozenset[str]] = {"analyse": frozenset({"analyst", "in
                                             "review-test": frozenset({"test-reviewer"}), "build-release": frozenset({"publisher"}), "publish": frozenset({"publisher"})}
 ITEM_ANY                         = re.compile(r"bli-(\d+)-([a-z]+(?:-[a-z]+)*?)(?:-?\d+)?")
 ITEM_STAGES: dict[str, Queue]    = {role: stage for stage in ("code", "review-code") for role in STAGE_ROLES[stage]}  # 175836: the item agents that pull, read from the one table
-SEND_BACK:  dict[Queue, Queue]   = {"review-analysis": "analyse", "review-design": "design", "review-arch": "design", "review-code": "code", "build-test": "code", "build-release": "code", "test": "code", "review-test": "build-test", "publish": "build-release"}
-# 125911: the stage each review checks, read by doers(); SEND_BACK now sends a review-test failure to build-test
-REVIEWED:   dict[Queue, Queue]   = {stage: back for stage, back in SEND_BACK.items() if stage.startswith("review-")} | {"review-test": "test"}
+SEND_BACK:  dict[Queue, Queue]   = {"review-analysis": "analyse", "review-design": "design", "review-arch": "design", "review-code": "code", "build-test": "code", "build-release": "code", "test": "code", "review-test": "test", "publish": "build-release"}
+# 125911, 164849: the stage each review checks, read by doers(); a review-test failure goes back to test, and a changed tree is then rebuilt and tested again
+REVIEWED:   dict[Queue, Queue]   = {stage: back for stage, back in SEND_BACK.items() if stage.startswith("review-")}
 RECIPIENTS: dict[Queue, str]     = {
     "analyse": "arch/coord-analysis", "review-analysis": "arch/coord-analysis",
     "design": "arch/coord-design", "review-design": "arch/coord-design", "review-arch": "arch/coord-design",
@@ -195,13 +201,14 @@ FILLING:    bool                 = False  # inside a fill pass: its own writes r
 SETTLING:   bool                 = False  # inside a write's deliver and catch_up: their writes run no pass, the outer write's hook covers them
 HELD: dict[Path, object]         = {}
 HELD_SINCE: dict[Path, float]    = {}
+ADVANCING: bool                  = False  # 150221: inside advance's close of an item at switch-over done: its retire lines that need a person are kept
+DEFERRED: list[tuple["Queues", object, object, bool, bool]] = []  # 144956: retirements a move asked for under the lock, run once it is released
 HELD_WALL:  dict[Path, float]    = {}
 SIZES:      tuple[str, ...]      = ("small", "full")
 BUILDS:     tuple[str, ...]      = ("none", "full")
 NO_BUILD_SKIPS: dict[Queue, Queue] = {"review-code": "test", "regression": "publish"}
-NO_BUILD_BACK:  dict[Queue, Queue] = {"test": "review-code", "publish": "regression"}
+NO_BUILD_BACK:  dict[Queue, Queue] = {after: before for before, after in NO_BUILD_SKIPS.items()}
 NO_BUILD_SEND_BACK: dict[Queue, Queue] = {"review-test": "test", "publish": "test"}
-STARVED_AFTER: timedelta         = timedelta(hours=24)
 SEVERAL:    str                  = "several repos"
 REPO_COLORS: dict[str, str]      = {
     "arch": "#64d2ff", "miha": "#bf5af2", "micl": "#e5a3ff", "milo": "#7d7aff", "mitp": "#66d4cf", "mito": "#a3e635",
@@ -289,7 +296,11 @@ def new_item(queues: "Queues", args: argparse.Namespace) -> str:
 def main(argv: Sequence[str], worktrees: bool = False) -> int:
     args = parser().parse_args(argv)
     try:
-        queues = Queues.from_paths(Paths(args.backlog, args.controls, args.out, args.builds, args.build_controls))
+        paths = Paths(args.backlog, args.controls, args.out, args.builds, args.build_controls)
+        gate  = queue_board.Gate.at(paths.out, paths.controls) if args.command == "board" else None
+        if gate and not gate.look(time.time(), queue_board.newest([paths.controls, paths.builds, *([paths.build_controls] if paths.build_controls else [])], paths.backlog), build_state.read_heat):
+            return 0  # 112554: no reason to draw, so no items are loaded and nothing prints
+        queues = Queues.from_paths(paths)
         match args.command:
             case "show":     print(queues.show(args.stage))
             case "next":     print(queues.entrance_ids(args.stage) if args.entrance else queues.next(args.stage, args.all))
@@ -300,9 +311,9 @@ def main(argv: Sequence[str], worktrees: bool = False) -> int:
             case "move":     print(queues.move(args.item, args.stage, args.note, args.force, args.merged))
             case "note":     print(queues.note(args.item, args.text))
             case "size":     print(queues.size(args.item, args.size, args.note))
+            case "build":    print(queues.build(args.item, args.build, args.note))
             case "tested":   print(queues.tested(args.item, args.commit, args.tree))
             case "release-check": print(queues.release_check(args.item, args.commit, args.tree))
-            case "build":    print(queues.build(args.item, args.build, args.note))
             case "close":    print(queues.close(args.item, args.note, args.merged))
             case "archive-closed": print(queues.archive_closed(), end="")
             case "restore":  print(queues.restore(args.item, args.status))
@@ -314,7 +325,7 @@ def main(argv: Sequence[str], worktrees: bool = False) -> int:
             case "min-free-gib": print(queues.set_floor(args.queue, args.value))
             case "dial":     print(queues.dial(args.queue, args.value))
             case "experiment": print(queues.experiment(args.word, args))
-            case "board":    print(queues.draw(build_state.read_heat()))
+            case "board":    print(run_board(queues, gate), end="")
             case "build-chart": print(queues.draw_build_chart(build_state.read_heat()))
             case "snapshot": print(queues.snapshot())
             case "measures": print(queues.measures(ROOT.parent))
@@ -324,6 +335,7 @@ def main(argv: Sequence[str], worktrees: bool = False) -> int:
             case "pass":     print(queues.finish(args.item, args.note))
             case "fail":     print(queues.send_back(args.item, args.note))
             case "sweep":    print(run_sweep(queues, args.repos, worktrees), end="")
+            case "stalls":   print(run_stalls(queues), end="")
             case "retire":
                 queues.retire_sweep(worktrees=True)  # 123311: silent, so the host reminder wakes coord-code only on a failure; the lines are in retire-sweep.json
                 if queue_commit and (line := queue_commit.commit_batch(queues.paths.backlog.parents[1], queues.paths.out, queues.paths.moves)):  # 022345: a fault with an actor only
@@ -335,13 +347,14 @@ def main(argv: Sequence[str], worktrees: bool = False) -> int:
             case "notify" | "advance" | "pull" | "active": print(queues.set_switch(args.queue, args.command, args.value))
             case "fill":     print(run_fill(queues, args.words), end="")
             case "check":    print(run_check(queues, args.repos, args.quiet), end="" if args.quiet else "\n")
-            case "watch":    print(run_watch(queues.paths, args.repos))
         bare = args.command == "next" and args.entrance  # 134816: ids only, for a script to parse
-        if args.command not in ("check", "watch", "sweep", "retire") and not bare and not (args.command == "fill" and len(args.words) < 2):
+        if args.command not in ("check", "sweep", "retire", "board", "stalls") and not bare and not (args.command == "fill" and len(args.words) < 2):
             print(footer(queues.paths.out / CHECK_FILE), end="")
-        if args.command in READ_ONLY and not bare and (since := Heartbeat.from_path(queues.paths.out / SWEEP_FILE).down_since(datetime.now().astimezone())):
-            print(f"the sweep loop is down since {since}: nothing has redrawn the chart or set stages from facts since then")
-    except (QueueError, backlog.BacklogError) as error:
+        if args.command not in NO_REQUEST:
+            queue_board.request(paths.out)  # 112554: every writer's last step
+        if args.command in READ_ONLY and not bare and (down := loops_down(queues.paths.out)):
+            print(f"the {down[0]} loop is down since {down[1]}: {BEAT_EFFECT[down[0]]}")
+    except (QueueError, backlog.BacklogError, queue_board.BoardError) as error:
         print(f"queues.py: {error}", file=sys.stderr)
         return 1
     return 0
@@ -381,12 +394,6 @@ def render_png(svg: Path) -> None:
     temp.unlink(missing_ok=True)
 
 
-def run_watch(paths: Paths, repos: Path) -> str:
-    import _queue_watch as queue_watch
-    queue_watch.Watcher(paths, repos).run()
-    return ""
-
-
 def run_check(queues: "Queues", repos: Path, quiet: bool = False) -> str:
     """
     074752: quiet prints nothing when all is well, so a scripted reminder wakes a coordinator only when there is a line
@@ -412,7 +419,7 @@ def run_fill(queues: "Queues", words: Sequence[str]) -> str:
 
 def run_sweep(queues: "Queues", repos: Path, worktrees: bool = False) -> str:
     """
-    093539: set the stages the facts prove, settle and deliver, redraw, write check.txt and the heartbeat; the answer is only the problems not printed before
+    093539: set the stages the facts prove, settle and deliver, write check.txt and the heartbeat; the answer is only the problems not printed before; 103504: it sends no stall or agent notice and draws nothing, the `stalls` and `board` loops do
     """
     if not DRAWS:
         raise QueueError("sweep runs only in arch's scripts/queues.py, from coord-code's sweep reminder")
@@ -420,7 +427,6 @@ def run_sweep(queues: "Queues", repos: Path, worktrees: bool = False) -> str:
     import _queue_stalls as queue_stalls
     took: dict[str, float] = {}
     lap   = time.monotonic()
-
     def lapped(step: str, since: float) -> float:
         # 180426: how long each step took, written to sweep.json, so a slow sweep says where its time went
         now = time.monotonic()
@@ -438,19 +444,34 @@ def run_sweep(queues: "Queues", repos: Path, worktrees: bool = False) -> str:
         done, skipped = [], [f"the sweep skipped setting stages from facts: {error}"]
     lap   = lapped("writes", lap)
     # 123311: the sweep runs sandboxed and can't archive; the host's `retire` command does, from the queues tool
-    done += queues.flag_settings()  # 112945: settings first, so a missing key is told even when the pass then stops on it
-    done += queues.flag_agents()
-    done += queues.flag_stalls(datetime.now().astimezone())
-    lap   = lapped("flags", lap)
     after = queues.reloaded()
-    after.draw(build_state.read_heat())
-    lap   = lapped("draw", lap)
+    if done:
+        queue_board.request(after.paths.out)  # 112554: the sweep's own writes ask the `board` loop for a draw
     lines = queue_check.Check.from_queues(after, repos, ROOT.parent, INSTALLED).lines(quiet=True)
     write_atomically(after.paths.out / CHECK_FILE, "".join(f"{line}\n" for line in lines))
     lapped("check", lap)
     disk  = disk_lines(Heartbeat.from_path(after.paths.out / SWEEP_FILE))
     took["total"] = round(time.monotonic() - STARTED, 1)
     return Heartbeat.beat(after, repos, [*lines, *skipped, *disk, *refused_worktrees(after), *(line for line in done if line.endswith(MAIL_OWED))], took)
+
+
+@dataclass
+class MailBudget:
+    """
+    103504: the time all stall and flag mails of one pass may take; a send starts only if a whole `each` is left, so none is given scraps
+    """
+    left: float
+    each: float
+
+    def allows(self) -> bool:
+        return self.left >= self.each
+
+    def send(self, address: str, subject: str, body: str, **kwargs: object) -> bool:
+        began = time.monotonic()
+        try:
+            return send_mail(address, subject, body, timeout=self.each, **kwargs)  # type: ignore[arg-type]
+        finally:
+            self.left -= time.monotonic() - began
 
 
 @dataclass(frozen=True)
@@ -485,6 +506,14 @@ class Heartbeat:
         return f"{at:%H:%M}"
 
     @classmethod
+    def light(cls, queues: "Queues", name: str, began: float) -> None:
+        # 103504: the board and stalls rows beat in their own file, keeping the file's `told`
+        file = queues.paths.out / name
+        now  = datetime.now().astimezone()
+        file.parent.mkdir(parents=True, exist_ok=True)
+        write_atomically(file, replace(cls.from_path(file), time=now.isoformat(timespec="seconds"), took={"total": round(time.monotonic() - began, 1)}).to_json())
+
+    @classmethod
     def beat(cls, queues: "Queues", repos: Path, problems: list[str], took: dict[str, float] | None = None) -> str:
         file       = queues.paths.out / SWEEP_FILE
         before     = cls.from_path(file)
@@ -493,6 +522,42 @@ class Heartbeat:
         write_atomically(file, cls(now.isoformat(timespec="seconds"), idle, aged, tuple(problems), str(repos), took=took or {}).to_json())
         seen = {problem_key(line) for line in before.problems}
         return "".join(f"{line}\n" for line in problems if problem_key(line) not in seen)
+
+
+def run_board(queues: "Queues", gate: queue_board.Gate) -> str:
+    """
+    103504: the chart from the data and nothing else; silent unless it fails, since the loop mails on any output
+    112554: the draw is recorded only once it has finished, so a killed draw is tried again
+    """
+    began = time.monotonic()
+    wall = time.time()
+    if (drawn := queues.draw(gate.level)) == NOT_DRAWN:
+        return f"{drawn}\n"
+    gate.drawn(wall)
+    Heartbeat.light(queues, BEAT_FILES["board"], began)
+    return ""
+
+
+def run_stalls(queues: "Queues") -> str:
+    """
+    103504: send the stall and agent notices within the mail budget; the answer is only the notices still owed
+    """
+    if not DRAWS:
+        raise QueueError("stalls runs only in arch's scripts/queues.py, from the board loop")
+    began    = time.monotonic()
+    settings = queues.controls
+    budget   = MailBudget(settings.stall_setting("mail-budget"), settings.stall_setting("mail-timeout"))
+    lines    = queues.flag_settings(budget) + queues.flag_agents(budget) + queues.flag_stalls(datetime.now().astimezone(), budget)  # 112945: settings first, so a missing key is told even when the pass then stops on it
+    Heartbeat.light(queues, BEAT_FILES["stalls"], began)
+    return "".join(f"{line}\n" for line in lines)
+
+
+def loops_down(out: Path) -> tuple[str, str] | None:
+    """
+    103504: the first of the three loops whose heartbeat is stale, with the time since
+    """
+    now = datetime.now().astimezone()
+    return next(((name, since) for name, file in BEAT_FILES.items() if (since := Heartbeat.from_path(out / file).down_since(now))), None)
 
 
 def refused_worktrees(queues: "Queues") -> list[str]:
@@ -535,18 +600,18 @@ def parser() -> argparse.ArgumentParser:
     top      = argparse.ArgumentParser(prog="queues.py", description=__doc__)
     top.add_argument("--backlog", type=Path, default=defaults.backlog)
     top.add_argument("--controls", type=Path, default=defaults.controls, help="the macrospace's queues/queues.toml")
-    top.add_argument("--out", type=Path, default=defaults.out, help="where moves.jsonl, backlog-board.html and backlog-queues.svg go")
+    top.add_argument("--out", type=Path, default=defaults.out, help="where moves.jsonl, backlog-board.html, backlog-queues.svg and backlog-queues.html go")
     top.add_argument("--builds", type=Path, default=defaults.builds, help="the build queue's claims file")
     top.add_argument("--build-controls", type=Path, default=defaults.build_controls, help="the build queue's build-queue.toml")
     top.add_argument("--repos", type=Path, default=REPOS, help="the folder that holds the repos, for check and sweep")
     sub = top.add_subparsers(dest="command", required=True)
-    sub.add_parser("watch", help="redraw the board and chart when the backlog changes, and check every five minutes; runs until stopped")
     sub.add_parser("check", help='list the items that look behind their facts or sit in the wrong column (the arch-coordinating skill, "Done" means waiting on the human); changes nothing; --quiet prints nothing when all is well').add_argument("--quiet", action="store_true")
     sub.add_parser("show", help="each queue by priority, its doing against its limit, and its entrance").add_argument("stage", nargs="?", choices=QUEUES)
-    flag = sub.add_parser("next", help="the items that may start now; --all lists every ready item, as claim sees them, with no cut at the stage's limit; --entrance prints only the ids the stage's entrance admits, by-hand ones left out, with no limit")
+    flag = sub.add_parser("next", help="the items that may start now; --all lists every ready item, as claim sees them (the stage's limit still applies); --entrance prints only the ids the stage's entrance admits, by-hand ones left out, with no limit")
     flag.add_argument("stage", choices=STAGES)
-    flag.add_argument("--all", action="store_true")
-    flag.add_argument("--entrance", action="store_true")
+    either = flag.add_mutually_exclusive_group()
+    either.add_argument("--all", action="store_true")
+    either.add_argument("--entrance", action="store_true")
     flag = sub.add_parser("needs-human", help="list the items that need the human, by stage then priority; with an ID, flag it; with --clear, unflag it")
     flag.add_argument("item", nargs="?")
     flag.add_argument("--clear", action="store_true")
@@ -570,18 +635,18 @@ def parser() -> argparse.ArgumentParser:
     size.add_argument("item")
     size.add_argument("size", choices=SIZES)
     size.add_argument("--note", default="", help="why, for the item's Plan: the size and this text")
-    tested = sub.add_parser("tested", help="164849: build test records the commit and tree whose gate passed")
-    tested.add_argument("item")
-    tested.add_argument("commit")
-    tested.add_argument("tree")
-    check = sub.add_parser("release-check", help="164849: build release checks that the commit it tags has the tree that passed build test; another tree sends the item back to build-test-todo")
-    check.add_argument("item")
-    check.add_argument("commit")
-    check.add_argument("tree")
     build = sub.add_parser("build", help="143521: mark an item with nothing to compile none (it skips build test and build release) or full, with a note for its Plan")
     build.add_argument("item")
     build.add_argument("build", choices=BUILDS)
     build.add_argument("--note", default="", help="why, for the item's Plan")
+    tested = sub.add_parser("tested", help="164849: the tester records the commit and tree whose suite passed in test")
+    tested.add_argument("item")
+    tested.add_argument("commit")
+    tested.add_argument("tree")
+    check = sub.add_parser("release-check", help="164849: build release checks that the commit it tags has the tree that passed test; another tree sends the item back to build-test-todo")
+    check.add_argument("item")
+    check.add_argument("commit")
+    check.add_argument("tree")
     note = sub.add_parser("note", help="add a dated line to an item's Plan")
     note.add_argument("item", help="the 6-digit id, the 14-digit id or the item's path")
     note.add_argument("text")
@@ -621,7 +686,7 @@ def parser() -> argparse.ArgumentParser:
     mode = sub.add_parser("limits", help="on: each stage's limit on items in doing holds as well as the thresholds, so an item needs both to start; off (the default): the thresholds hold and the limits are ignored")
     mode.add_argument("value", choices=("on", "off"))
     sub.add_parser("build-chart", help="redraw the build queue chart alone, build-queue.svg")
-    sub.add_parser("board", help="write the JSON snapshot, then redraw the board and the chart from it")
+    sub.add_parser("board", help="103504: write the JSON snapshot and redraw the board and the chart from it, nothing else; prints nothing unless it fails; the board loop row runs it")
     sub.add_parser("measures", help="released per hour, latency, spread, send-backs and the human's questions per release, by week; the weeks before moves.jsonl come from the item files' git history (124403)")
     sub.add_parser("snapshot", help="write the JSON snapshot and redraw, then print a short summary of it: what the human sees on the chart")
     waits = sub.add_parser("waits", help="how long items wait in each stage's todo before its doing, from moves.jsonl: median and p90, by stage")
@@ -643,7 +708,8 @@ def parser() -> argparse.ArgumentParser:
     back.add_argument("item", help="the 6-digit id or the 14-digit id")
     back.add_argument("--status", required=True, help="the status to set, such as doing")
     sub.add_parser("retire", help="123311: archive the finished agents of every microspace and remove finished worktrees, at most every 10 minutes; needs the host (run it through the queues tool), and keeps the agents of items waiting on the human, paused or at switch-over")
-    sub.add_parser("sweep", help="set the stages that facts prove (forward only), advance every unheld done whose stage has advance on, send every owed notice, redraw, and write check.txt and sweep.json; prints only a problem not printed before")
+    sub.add_parser("sweep", help="set the stages that facts prove (forward only), advance every unheld done whose stage has advance on, settle and deliver, and write check.txt and sweep.json (it sends no stall or agent notice and draws nothing: the stalls and board loops do); prints only a problem not printed before")
+    sub.add_parser("stalls", help="103504: send the stall and agent notices within the [stalls] mail budget of queues.toml; prints only a notice still owed; the board-stalls loop row runs it")
     run = sub.add_parser("batch", help="a batch stage's run: start moves every item its threshold admits to doing in one write, pass moves every item in doing to done and clears run-fix")
     run.add_argument("queue", choices=STAGES)
     run.add_argument("word", choices=("start", "pass"))
@@ -721,7 +787,8 @@ def parse_target(text: str) -> tuple[Queue, str]:
 
 def sort_key(item: backlog.Item, starved: bool = False) -> tuple[int, int, str]:
     """
-    The one order of every queue: highest priority first, then a full item that has waited too long, then small before full, then the older (175656).
+    The one order of every queue: highest priority first; within a priority a full item that has waited over STARVED_AFTER, then small items, then full ones; then the older (175655).
+    Light items go first, so a heavy build can bundle several.
     """
     return rank(item.priority), 0 if starved and not is_small(item) else 1 if is_small(item) else 2, item.full_id
 
@@ -932,6 +999,7 @@ class Controls:
     pool:   Control | None = None
     limits: bool           = False
     bounds: dict[Queue, tuple[int, int]] = field(default_factory=dict)
+    stalls: dict[str, float] = field(default_factory=dict)
     path:   str            = field(default="queues.toml", compare=False)
     other:  dict[str, dict[str, object]] = field(default_factory=dict, compare=False)  # 112945: every top-level section this class doesn't know ([fill], later ones) survives a write
 
@@ -969,6 +1037,13 @@ class Controls:
                 found.append((name, str(error)))
         return found
 
+    def stall_setting(self, key: str) -> float:
+        # 103504: no default in code: a missing or bad setting stops the sweep, naming the key and the file
+        value = self.stalls.get(key)
+        if type(value) not in (int, float) or value <= 0:
+            raise QueueError(f"{self.path}: [{STALLS_SECTION}] {key} is a number of seconds above zero, not {value!r}")
+        return value
+
     @classmethod
     def from_path(cls, path: Path) -> Self:
         data     = cls._read(path)
@@ -984,7 +1059,7 @@ class Controls:
         return cls({
             name: Control(threshold(str(each.get("open-for", "none"))), parse_limit(each.get("limit")), {key: value for key, value in each.items() if key not in ("open-for", "limit")}, limits)
             for name, each in sections.items()
-        }, cls._pool(data.get(HEAVY)), limits, bounds, path=str(path), other={name: dict(each) for name, each in data.items() if name not in (*QUEUES, HEAVY, LIMITS, BOUNDS) and isinstance(each, dict)})
+        }, cls._pool(data.get(HEAVY)), limits, bounds, dict(data.get(STALLS_SECTION, {})), str(path), {name: dict(each) for name, each in data.items() if name not in (*QUEUES, HEAVY, LIMITS, BOUNDS, STALLS_SECTION) and isinstance(each, dict)})
 
     @staticmethod
     def _bounds(section: dict[str, object]) -> dict[Queue, tuple[int, int]]:
@@ -1013,8 +1088,9 @@ class Controls:
         pool = [self.pool.to_toml(HEAVY)] if self.pool else []
         mode = [f"[{LIMITS}]\non = true\n"] if self.limits else []
         held = [f"[{BOUNDS}.limit]\n" + "".join(f"{queue} = [{low}, {high}]\n" for queue, (low, high) in self.bounds.items())] if self.bounds else []
+        kept = [f"[{STALLS_SECTION}]\n" + "".join(f"{key} = {value}\n" for key, value in self.stalls.items())] if self.stalls else []  # 103504: the sweep's settings survive a rewrite
         more = [f"[{name}]\n" + "".join(f"{key} = {toml_value(value)}\n" for key, value in each.items()) for name, each in self.other.items()]  # 112945: every section not known survives
-        backlog.write_nofollow(path, "\n".join([*(control.to_toml(name) for name, control in self.queues.items()), *pool, *mode, *held, *more]))
+        backlog.write_nofollow(path, "\n".join([*(control.to_toml(name) for name, control in self.queues.items()), *pool, *mode, *held, *kept, *more]))
 
     def changed(self, queue: Queue, open_for: str | None, limit: str | None) -> Self:
         now = self.queues[queue]
@@ -1091,7 +1167,7 @@ class Moves:
         return max((datetime.fromisoformat(move.time) for move in self.of(item.full_id) if move.target == f"{queue}-{state}" and not move.stays), default=datetime.fromtimestamp(item.path.stat().st_mtime).astimezone())
 
     def starved(self, item: backlog.Item, queue: str, now: datetime) -> bool:
-        # 175656: a full item that has waited over a day at a stage's todo goes ahead of small ones
+        # 175655: a full item that has waited over a day at a stage's todo goes ahead of small ones
         return now - self.arrived(item, queue) > STARVED_AFTER
 
     def backs(self, item: str) -> list[Move]:
@@ -1291,12 +1367,22 @@ def locked(method: Callable[..., str]) -> Callable[..., str]:
                     written, backlog.TOUCHED = backlog.TOUCHED or [], None
                 after  = fresh.reloaded()
                 lines  = after.settle()
+        except BaseException:
+            DEFERRED.clear()  # 150221: a failed write retires nothing, and leaves nothing for the next write
+            raise
         finally:
             if collect:
                 backlog.TOUCHED = None
         if written:
             # 022345: git runs here, with no queue lock held
             lines += commit_own(self.paths.out, method.__name__, args, describe(glance, glimpse(after, args), result), written)
+        while DEFERRED:
+            # 144956: agents are retired here, with no queue lock held: each call may start fx-microharness
+            owner, item, stage, finished, keep = DEFERRED.pop(0)
+            retired = [line for line in owner._retire(item, stage, finished).split("\n") if line]
+            if keep:
+                queue_archive.add_problems(self.paths.out, queue_archive.problems(retired))
+            lines += retired
         if queue_archive.owed(self.paths.out):
             # 020829: the archive moves run here, with no queue lock held
             lines += after.archive_pass(only_owed=True)
@@ -1383,7 +1469,7 @@ def redrawn(method: Callable[..., str]) -> Callable[..., str]:
         finally:
             DRAWING.pop()
         if not DRAWING and DRAW_AFTER_MOVE:
-            self.redraw()
+            queue_board.request(self.paths.out)  # 112554: the board loop draws, within seconds, from the requests
         return result
     return wrapper
 
@@ -1400,6 +1486,7 @@ class Queues:
     cache:    backlog.ItemCache = field(default_factory=backlog.ItemCache, compare=False, repr=False)
     claimed:  tuple[Claim, ...] = field(default_factory=tuple, compare=False, repr=False)
     worked:   dict[str, bool] = field(default_factory=dict, compare=False, repr=False)  # 112945: is_container's answers, one per parent per pass
+    spaces:   list[dict[str, Path]] = field(default_factory=list, compare=False, repr=False)  # 190029: one slot, the run's one microspace map, shared across reloads
 
     @classmethod
     def from_paths(cls, paths: Paths, cache: backlog.ItemCache | None = None, moves: Moves | None = None) -> Self:
@@ -1413,7 +1500,15 @@ class Queues:
         return tuple(Queues._build_state(paths, controls).claims)
 
     def reloaded(self) -> Self:
-        return replace(type(self).from_paths(self.paths, self.cache, self.moves), worked=self.worked)  # 112945: whether a parent is worked is asked once for a run, not at every reload
+        return replace(type(self).from_paths(self.paths, self.cache, self.moves), worked=self.worked, spaces=self.spaces)  # 112945, 190029: asked once for a run, not at every reload
+
+    def microspaces(self) -> dict[str, Path]:
+        """
+        Each microspace's mail code and root, looked up once per run (190029: each lookup takes about 1.3 s, often under queues.lock); an empty answer is kept too.
+        """
+        if not self.spaces:
+            self.spaces.append(queue_retire.microspaces(self.paths.backlog.parents[1]))
+        return self.spaces[0]
 
     def members(self, queue: Queue, state: str | None = None) -> list[backlog.Item]:
         found = [(item, stage_of(item.tags)) for item in self.items if item.is_open]
@@ -1587,7 +1682,7 @@ class Queues:
         item = self._find(ident)
         if (backlog.PAUSE in item.tags) == (not clear):
             return f"{item.id}: already {'paused' if not clear else 'clear'}" + self._rest_at_todo(item.full_id)
-        backlog.change_tags(self.paths.backlog, item, add=[backlog.PAUSE] * (not clear), drop=lambda tag: clear and tag == backlog.PAUSE)
+        backlog.change_tags(self.paths.backlog, item, add=[] if clear else [backlog.PAUSE], drop=lambda tag: clear and tag == backlog.PAUSE)
         return f"{item.id}: {'unpaused' if clear else 'paused'}" + self._rest_at_todo(item.full_id)
 
     @locked
@@ -1655,7 +1750,7 @@ class Queues:
         item = self._find(ident)
         if (NEEDS in item.tags) == (not clear):
             return f"{item.id}: already {'flagged' if not clear else 'clear'}"
-        backlog.change_tags(self.paths.backlog, item, add=[NEEDS] * (not clear), drop=lambda tag: clear and tag == NEEDS)
+        backlog.change_tags(self.paths.backlog, item, add=[] if clear else [NEEDS], drop=lambda tag: clear and tag == NEEDS)
         return f"{item.id}: {'cleared' if clear else 'needs the human'}"
 
     def _needing(self) -> str:
@@ -1696,7 +1791,7 @@ class Queues:
             raise Refused(why)  # the close below would refuse after the move, leaving the item open at switch-over
         done = self._move(ident, target, by, reason or (note if by in (BY_FORCE, BY_FILL) else ""), tips)  # 112945: a fill move's reason is logged too, so a count never reads the Plan
         done = f"{done}\n{self.note(ident, f'forced: {note}' if by == BY_FORCE else note)}" if note else done
-        # 124409: an item closes when it goes live; 114630: only while advance on switch-over is on, else it waits there
+        # 124409: an item closes when it goes live; 114629: only while advance on switch-over is on, else it waits there
         return f"{done}\n{self.reloaded().close(ident, note, merged)}" if target == LIVE and self.controls.queues["switch-over"].advance else done
 
     @redrawn
@@ -1774,45 +1869,6 @@ class Queues:
         return "\n".join(filter(None, lines))
 
     @locked
-    def clear_waits(self) -> str:
-        # 030636: a wait ends when its target is released (installed, closed or dropped), or is gone
-        lines: list[str] = []
-        fresh = self.reloaded()
-        for ident in [item.full_id for item in fresh.items if item.is_open and is_waiting(item) and fresh._gone_targets(item)]:  # 015502: only the items with something to clear are reloaded
-            fresh = self.reloaded()
-            item  = fresh._find(ident)
-            gone = fresh._gone_targets(item)
-            if gone:
-                backlog.change_tags(fresh.paths.backlog, item, drop=lambda tag: tag.startswith(WAITS_ON) and tag.removeprefix(WAITS_ON) in gone)
-                for target, why in gone.items():
-                    fresh.note(ident, f"no longer waits on {target}: {why}{PIN_NOTE}")
-                    lines.append(f"{item.id}: no longer waits on {target}: {why}")
-        return "\n".join(lines)
-
-    def _gone_targets(self, item: backlog.Item) -> dict[str, str]:
-        gone: dict[str, str] = {}
-        for target in waits_on(item):
-            same = [each for each in self.items if each.id == target]
-            if not same:
-                gone[target] = "no such item"
-            elif all(self.is_released(each) for each in same):
-                gone[target] = "dropped" if all(each.status == "dropped" for each in same) else "closed" if all(not each.is_open for each in same) else "installed"
-        return gone
-
-    @locked
-    def rest_held(self) -> str:
-        # 053123: the backstop for a pause (or, 030636, a wait) set by hand: each held item still in a doing of an on stage goes to that stage's to do
-        lines: list[str] = []
-        fresh = self.reloaded()
-        due   = [item.full_id for item in fresh.items if item.is_open and is_resting(item) and (breach := column_breach(item, off=fresh.off, parent=fresh.is_parent(item))) and breach[0] == HELD_DOING]  # 015502: only the items due are reloaded
-        for ident in due:
-            fresh = self.reloaded()
-            item  = fresh._find(ident)
-            if (breach := column_breach(item, off=fresh.off, parent=fresh.is_parent(item))) and breach[0] == HELD_DOING and is_resting(item):
-                lines.append(fresh._move(ident, breach[1], BY_SWEEP, "paused in doing" if is_paused(item) else "waiting in doing"))
-        return "\n".join(lines)
-
-    @locked
     def apply_facts(self, due: Sequence[tuple[str, str, str, str]], by: str = BY_SWEEP) -> str:
         # the facts were read outside the lock, so each move is made only if the item is still where they found it, and only as far as its stage admits
         lines: list[str] = []
@@ -1827,20 +1883,23 @@ class Queues:
 
     def catch_up(self) -> list[str]:
         # 093539: with the sweep loop down, a write sets the stages the facts prove itself, and tells coord-code once per outage
-        file  = self.paths.out / SWEEP_FILE
-        beat  = Heartbeat.from_path(file)
-        if not (since := beat.down_since(datetime.now().astimezone())):
-            return []
         import _queue_check as queue_check
         lines: list[str] = []
-        try:
-            lines += filter(None, self.apply_facts(queue_check.Check.from_queues(self.reloaded(), Path(beat.repos or REPOS), ROOT.parent, INSTALLED).due_moves()).splitlines())
-        except QueueError as error:
-            lines.append(f"the move went through; setting stages from facts is still owed ({error})")
-        try:
-            lines.append(self._tell_down(file, since))
-        except QueueError as error:
-            lines.append(f"the move went through; telling {LOOP_TOLD} the sweep is down is still owed ({error})")
+        now = datetime.now().astimezone()
+        for name, beat_file in BEAT_FILES.items():
+            file = self.paths.out / beat_file
+            beat = Heartbeat.from_path(file)
+            if not (since := beat.down_since(now)):
+                continue
+            if name == "sweep":
+                try:
+                    lines += filter(None, self.apply_facts(queue_check.Check.from_queues(self.reloaded(), Path(beat.repos or REPOS), ROOT.parent, INSTALLED).due_moves()).splitlines())
+                except QueueError as error:
+                    lines.append(f"the move went through; setting stages from facts is still owed ({error})")
+            try:
+                lines.append(self._tell_down(file, since, name))
+            except QueueError as error:
+                lines.append(f"the move went through; telling {LOOP_TOLD} the {name} loop is down is still owed ({error})")
         return lines
 
     @redrawn
@@ -1859,14 +1918,14 @@ class Queues:
         done = f"{item.id}: pushed at {at}" + (f"; it can't start yet: {why}" if why else "")
         return f"{done}\n{self.note(ident, f'pushed: {note}')}" if note else done
 
-    def _tell_down(self, file: Path, since: str) -> str:
-        down = f"the sweep loop is down since {since}"
+    def _tell_down(self, file: Path, since: str, name: str = "sweep") -> str:
+        down = f"the {name} loop is down since {since}"
         with Lock(self.paths.out / LOCK_FILE):
             beat = Heartbeat.from_path(file)
             if beat.told == beat.time:
                 return down
             write_atomically(file, replace(beat, told=beat.time).to_json())
-        body = f"Its heartbeat, docs/queues/sweep.json, is from {since}. Until it runs again, each locked write sets the stages facts prove, but nothing redraws the chart or writes check.txt.\n\ncoord-code runs it as a 1m reminder; the command is in {LOOP_LINE}"
+        body = f"Its heartbeat, docs/queues/{file.name}, is from {since}: {BEAT_EFFECT[name]}.\n\nThe loop row `board-{name}` in .microspace/services.toml runs it; the command is in {LOOP_LINE}"
         if send_mail(LOOP_TOLD, down, body):
             return f"{down}: told {LOOP_TOLD}"
         with Lock(self.paths.out / LOCK_FILE):
@@ -1913,6 +1972,45 @@ class Queues:
         return "\n".join([f"{queue} · {switch} {value}", *moved])
 
     @locked
+    def clear_waits(self) -> str:
+        # 030636: a wait ends when its target is released (installed, closed or dropped), or is gone
+        lines: list[str] = []
+        fresh = self.reloaded()
+        for ident in [item.full_id for item in fresh.items if item.is_open and is_waiting(item) and fresh._gone_targets(item)]:  # 015502: only the items with something to clear are reloaded
+            fresh = self.reloaded()
+            item  = fresh._find(ident)
+            gone = fresh._gone_targets(item)
+            if gone:
+                backlog.change_tags(fresh.paths.backlog, item, drop=lambda tag: tag.startswith(WAITS_ON) and tag.removeprefix(WAITS_ON) in gone)
+                for target, why in gone.items():
+                    fresh.note(ident, f"no longer waits on {target}: {why}{PIN_NOTE}")
+                    lines.append(f"{item.id}: no longer waits on {target}: {why}")
+        return "\n".join(lines)
+
+    def _gone_targets(self, item: backlog.Item) -> dict[str, str]:
+        gone: dict[str, str] = {}
+        for target in waits_on(item):
+            same = [each for each in self.items if each.id == target]
+            if not same:
+                gone[target] = "no such item"
+            elif all(self.is_released(each) for each in same):
+                gone[target] = "dropped" if all(each.status == "dropped" for each in same) else "closed" if all(not each.is_open for each in same) else "installed"
+        return gone
+
+    @locked
+    def rest_held(self) -> str:
+        # 053123: the backstop for a pause (or, 030636, a wait) set by hand: each held item still in a doing of an on stage goes to that stage's to do
+        lines: list[str] = []
+        fresh = self.reloaded()
+        due   = [item.full_id for item in fresh.items if item.is_open and is_resting(item) and (breach := column_breach(item, off=fresh.off, parent=fresh.is_parent(item))) and breach[0] == HELD_DOING]  # 015502: only the items due are reloaded
+        for ident in due:
+            fresh = self.reloaded()
+            item  = fresh._find(ident)
+            if (breach := column_breach(item, off=fresh.off, parent=fresh.is_parent(item))) and breach[0] == HELD_DOING and is_resting(item):
+                lines.append(fresh._move(ident, breach[1], BY_SWEEP, "paused in doing" if is_paused(item) else "waiting in doing"))
+        return "\n".join(lines)
+
+    @locked
     def pass_over_off(self) -> str:
         return "\n".join(line for queue in STAGES if queue in self.off for line in self._passed_on(queue, BY_SWEEP))
 
@@ -1946,14 +2044,18 @@ class Queues:
         stage = stage_of(item.tags) if item.is_open else None
         if stage is None or stage[1] != "done" or is_held(item) or self.is_container(item) or not self.controls.queues[stage[0]].advance:
             return ""
-        if stage[0] == "switch-over":
-            # 114630: advance on switch-over means close, so an item that waited there closes once it is turned on
+        if f"{stage[0]}-{stage[1]}" == LIVE:
+            # 114629: advance turned on again closes what waited at switch-over done
+            global ADVANCING
+            ADVANCING = True
             try:
                 report = self._finish(item.full_id, "done", "closed", BY_ADVANCE).splitlines()
                 queue_archive.add_problems(self.paths.out, queue_archive.problems(report[1:]))  # only the first line is returned: the rest still reaches `queues check`
                 return report[0]
             except (Refused, QueueError):
                 return ""
+            finally:
+                ADVANCING = False
         if (queue := self._next_stage(item, stage[0])) is None:
             return ""
         try:
@@ -1977,7 +2079,7 @@ class Queues:
                     flagged.setdefault(name[1], (item, stage[0]))
         return [(agent, item, queue) for agent, (item, queue) in flagged.items()]
 
-    def flag_agents(self) -> list[str]:
+    def flag_agents(self, budget: MailBudget | None = None) -> list[str]:
         path  = self.paths.out / FLAGS_FILE
         known = {json.loads(line)["agent"] for line in path.read_text(encoding="utf-8").splitlines() if line} if path.exists() else set()
         lines = []
@@ -1986,7 +2088,9 @@ class Queues:
                 continue
             address = self.coordinator(item, queue)
             body    = f"{agent} is working item {item.id} ({item.title}) in {queue}-doing, tagged {', '.join(item.tags)}. Item agents are named bli-ID-ROLE: find it with list-agents and have it replaced."
-            if not send_mail(address, f"{item.id} agent {agent} has no bli- name", body, low=True):
+            if budget and not budget.allows():
+                break  # 103504: not sent for want of time, so not recorded and not owed: the next pass finds it again
+            if not (budget.send(address, f"{item.id} agent {agent} has no bli- name", body, low=True) if budget else send_mail(address, f"{item.id} agent {agent} has no bli- name", body, low=True)):
                 lines.append(f"{item.id}: mail to {address} failed; the flag for {agent} is still owed")
                 continue
             backlog.write_nofollow(path, json.dumps({"agent": agent, "item": item.full_id, "to": address}) + "\n", append=True)
@@ -2013,7 +2117,7 @@ class Queues:
                         found.append((queue_stalls.Stall(item.full_id, item.title, queue, state, since, spent, usual.usual(queue, state) or 0.0, level), item))
         return found
 
-    def flag_stalls(self, now: datetime) -> list[str]:
+    def flag_stalls(self, now: datetime, budget: MailBudget | None = None) -> list[str]:
         # 124402: a stall goes first to the agent working the item, and once it is far over the usual, to the stage's coordinator, each once
         path  = self.paths.out / STALLS_FILE
         known = {tuple(json.loads(line)[key] for key in ("item", "at", "since", "level")) for line in path.read_text(encoding="utf-8").splitlines() if line} if path.exists() else set()
@@ -2023,13 +2127,15 @@ class Queues:
                 continue
             address = self._first(item, stall) if stall.level == 1 else self.coordinator(item, stall.queue)
             body    = f"{stall.describe()}. {self._cause(item, stall) if stall.state == 'todo' else 'Nothing has moved it on (advance is off for the stage, or a move was refused): move it, or say what holds it.' if stall.state == 'done' else 'The usual is learned from the moves log.'} Move it on, or say what holds it (needs-human or pause if it waits on the human)."
-            if not send_mail(address, f"{item.id} stalled in {stall.queue}-{stall.state}", body):
+            if budget and not budget.allows():
+                break  # 103504: see flag_agents
+            if not (budget.send(address, f"{item.id} stalled in {stall.queue}-{stall.state}", body) if budget else send_mail(address, f"{item.id} stalled in {stall.queue}-{stall.state}", body)):
                 lines.append(f"{item.id}: mail to {address} failed; {MAIL_OWED}")
                 continue
             backlog.write_nofollow(path, json.dumps({"item": stall.item, "at": f"{stall.queue}-{stall.state}", "since": stall.since, "level": stall.level, "to": address, "sent": now.isoformat(timespec="seconds")}) + "\n", append=True)
         return lines
 
-    def flag_settings(self) -> list[str]:
+    def flag_settings(self, budget: MailBudget | None = None) -> list[str]:
         """
         112945: while a setting fill needs is missing from queues.toml, `arch/coord-code` is mailed once, naming the key and the fix; a stay ends when the key is back, and a later drop is told again.
         The stall-flags line carries item (the key), at, since (when first found missing) and level, as flag_stalls reads them.
@@ -2046,9 +2152,11 @@ class Queues:
         for key, message in missing.items():
             if key in last and last[key]["level"] == SETTING_MISSING:
                 continue
+            if budget and not budget.allows():
+                break
             body = f"{message}\n\nRestore it from `git show HEAD:docs/queues/queues.toml` (a queue-controls write from an older copy of the scripts drops sections it does not know)."
             address = RECIPIENTS["code"]
-            if not send_mail(address, f"queues.toml {key} is missing", body):
+            if not (budget.send(address, f"queues.toml {key} is missing", body) if budget else send_mail(address, f"queues.toml {key} is missing", body)):
                 lines.append(f"{key}: mail to {address} failed; {MAIL_OWED}")
                 continue
             self._append_flag(path, {"item": key, "at": SETTING_MISSING, "since": now, "level": SETTING_MISSING, "to": address, "sent": now})
@@ -2066,7 +2174,7 @@ class Queues:
         who   = next((move.who for move in reversed(self.moves.of(item.full_id)) if move.time == stall.since), "")
         name  = AGENT_NAME.match(who)
         root   = self.paths.backlog.parents[1]
-        spaces = queue_retire.microspaces(root)
+        spaces = self.microspaces()
         homes  = queue_stalls.homes(root, spaces)
         if name and name[1] not in LEADS:
             if stall.state == "todo":
@@ -2217,9 +2325,9 @@ class Queues:
         # 164854: a review never goes to the agent that did the stage it checks; moves.jsonl records who made each move
         checked = REVIEWED.get(queue)
         # 175833: a coordinator's hand moves are bookkeeping, and an agent that ended a review of this stage reviewed it, so neither did the work under review
+        moves     = self.moves.of(item.full_id)
+        names     = (AGENT_NAME.match(move.who) for move in moves if checked and move.by not in NOT_WORK and move.target in (f"{checked}-doing", f"{checked}-done"))
         # 175836: only a mover whose role fits the stage counts as its doer or reviewer
-        moves    = self.moves.of(item.full_id)
-        names    = (AGENT_NAME.match(move.who) for move in moves if checked and move.by not in NOT_WORK and move.target in (f"{checked}-doing", f"{checked}-done"))
         reviewers = {name[1] for move in moves if checked and move.source == f"{queue}-doing" and (name := AGENT_NAME.match(move.who)) and role_ok(name[1], queue)}
         return {name[1] for name in names if name and role_ok(name[1], checked) and not unknown_role(name[1])} - reviewers
 
@@ -2394,35 +2502,6 @@ class Queues:
         return f"{item.id}: {size}"
 
     @locked
-    def tested(self, ident: str, commit: str, tree: str) -> str:
-        """
-        164849: the gate runs in build test; this records the commit and tree that passed, the last record of an item counting.
-        """
-        commit, tree = full_id(commit, "commit"), full_id(tree, "tree")
-        item = self._find(ident)
-        line = json.dumps({"item": item.full_id, "commit": commit, "tree": tree, "at": datetime.now().astimezone().isoformat(timespec="seconds"), "by": os.environ.get("MICA_AGENT", "unknown")})
-        with self.paths.tested.open("a", encoding="utf-8") as out:
-            out.write(line + "\n")
-        return f"{item.id}: tested {commit[:9]} tree {tree[:9]}"
-
-    @redrawn
-    @locked
-    def release_check(self, ident: str, commit: str, tree: str) -> str:
-        """
-        164849: build release runs no tests; it releases only the tree that passed build test, else the item goes back to build-test-todo.
-        """
-        commit, tree = full_id(commit, "commit"), full_id(tree, "tree")
-        item   = self._find(ident)
-        found  = [json.loads(line) for line in self.paths.tested.read_text(encoding="utf-8").splitlines() if line] if self.paths.tested.exists() else []
-        passed = [entry for entry in found if entry["item"] == item.full_id]
-        if passed and passed[-1]["tree"] == tree:
-            return f"{item.id}: {commit[:9]} has the tree that passed build test"
-        why = f"no passing tree recorded for {item.id}" if not passed else f"{commit[:9]} has tree {tree[:9]}, build test passed tree {passed[-1]['tree'][:9]}"
-        back = "test" if is_no_build(item) else "build-test"
-        self._moved(ident, f"{back}-todo", f"release check refused: {why}", BY_MOVE)
-        raise QueueError(f"{item.id}: {why}; sent back to {back}-todo: run the gate there on the commit to release")
-
-    @locked
     def build(self, ident: str, build: str, note: str = "") -> str:
         """
         143521: the code reviewer marks an item with nothing to compile `none` (it skips build test and build release) or `full`.
@@ -2436,6 +2515,34 @@ class Queues:
         if note:
             self.note(ident, f"build {build}: {note}")
         return f"{item.id}: build {build}"
+
+    @locked
+    def tested(self, ident: str, commit: str, tree: str) -> str:
+        """
+        164849: the suite runs in test; this records the commit and tree that passed, the last record of an item counting.
+        """
+        commit, tree = full_id(commit, "commit"), full_id(tree, "tree")
+        item = self._find(ident)
+        line = json.dumps({"item": item.full_id, "commit": commit, "tree": tree, "at": datetime.now().astimezone().isoformat(timespec="seconds"), "by": os.environ.get("MICA_AGENT", "unknown")})
+        backlog.write_nofollow(self.paths.tested, line + "\n", append=True)
+        return f"{item.id}: tested {commit[:9]} tree {tree[:9]}"
+
+    @redrawn
+    @locked
+    def release_check(self, ident: str, commit: str, tree: str) -> str:
+        """
+        164849: build release runs no tests; it releases only the tree that passed test, else the item goes back to build-test-todo.
+        """
+        commit, tree = full_id(commit, "commit"), full_id(tree, "tree")
+        item   = self._find(ident)
+        found  = [json.loads(line) for line in self.paths.tested.read_text(encoding="utf-8").splitlines() if line] if self.paths.tested.exists() else []
+        passed = [entry for entry in found if entry["item"] == item.full_id]
+        if passed and passed[-1]["tree"] == tree:
+            return f"{item.id}: {commit[:9]} has the tree that passed test"
+        why = f"no passing tree recorded for {item.id}" if not passed else f"{commit[:9]} has tree {tree[:9]}, test passed tree {passed[-1]['tree'][:9]}"
+        back = "test" if is_no_build(item) else "build-test"
+        self._moved(ident, f"{back}-todo", f"release check refused: {why}", BY_MOVE)
+        raise QueueError(f"{item.id}: {why}; sent back to {back}-todo: run the gate there on the commit to release")
 
     @redrawn
     @locked
@@ -2467,6 +2574,9 @@ class Queues:
         # 164855: the agents whose retire point the item has reached are archived by command, no model call; a refusal is a line, never a failure of the move
         if not RETIRE_AFTER_MOVE:
             return ""
+        if spaces is None and self.paths.out / LOCK_FILE in HELD:
+            DEFERRED.append((self, item, stage, finished, ADVANCING))
+            return ""
         # 105853: an open item waiting on the human, paused or at switch-over keeps its agents; a closed item never counts as held
         if not finished and (is_held(item) or (stage is not None and stage[0] == "switch-over")):
             return ""
@@ -2476,7 +2586,7 @@ class Queues:
             roles = queue_retire.due_roles(STAGES, stage, finished)
             if roles == ():
                 return ""
-            lines = queue_retire.retire_item(item.id, codes, roles, root, (spaces if spaces is not None else queue_retire.microspaces(root)) if codes else None)
+            lines = queue_retire.retire_item(item.id, codes, roles, root, (spaces if spaces is not None else self.microspaces()) if codes else None)
         except Exception as error:  # noqa: BLE001 - nothing here may fail or undo the move
             return f"\nretire: failed: {error}"
         return "".join(f"\n{line}" for line in lines)
@@ -2488,14 +2598,9 @@ class Queues:
         if not RETIRE_AFTER_MOVE:
             return []
         root, folder = self.paths.backlog.parents[1], self.paths.backlog
-        found: list[dict[str, Path]] = []
-
-        def spaces() -> dict[str, Path]:
-            found[:] = found or [queue_retire.microspaces(root)]
-            return found[0]
 
         def held(ident: str) -> bool:
-            repos = [root, *spaces().values()]
+            repos = [root, *self.microspaces().values()]
             return any(queue_retire.item_agents(ident, space) for space in dict.fromkeys(repos)) or bool(queue_retire.item_worktrees(ident, repos))
 
         lines: list[str] = []
@@ -2505,9 +2610,9 @@ class Queues:
             wanted  = closed & set(queue_archive.owed(self.paths.out))
             if wanted and not worktrees:  # the host sweep removes finished worktrees itself
                 # worktrees go first, once the queue lock is released
-                lines += [line for line in queue_retire.retire_worktrees(root, spaces(), lambda ident: queue_retire.STATE_FINISHED if ident in wanted else None) if not line.startswith("left alone")]
+                lines += [line for line in queue_retire.retire_worktrees(root, self.microspaces(), lambda ident: queue_retire.STATE_FINISHED if ident in wanted else None) if not line.startswith("left alone")]
             if worktrees:
-                lines += queue_retire.retire_branches([root, *spaces().values()], closed, host=True)
+                lines += queue_retire.retire_branches([root, *self.microspaces().values()], closed, host=True)
             moved, more = queue_archive.archive_closed(root, folder, self.paths.out, lambda: backlog.item_lock(folder), lambda stamp: backlog.archive_with_pbl(folder, stamp), held, only=set(queue_archive.owed(self.paths.out)) if only_owed else None, repair=repair)
             lines += more + self._commit_archive(moved)
         except Exception as error:  # noqa: BLE001 - nothing here may fail or undo the close
@@ -2576,7 +2681,7 @@ class Queues:
             return ""
         since  = now - DONE_FOR
         logged = self.moves.closed_at()
-        spaces = queue_retire.microspaces(self.paths.backlog.parents[1]) if worktrees or any(tag in backlog.REPOS and tag != "arch" for item in self.items for tag in item.tags) else {}
+        spaces = self.microspaces() if worktrees or any(tag in backlog.REPOS and tag != "arch" for item in self.items for tag in item.tags) else {}
         lines  = []
         for item in self.items:
             if item.is_open:
@@ -2630,7 +2735,7 @@ class Queues:
             import _queue_retire as queue_retire
             root     = self.paths.backlog.parents[1]
             repos    = [tag for tag in item.tags if tag in backlog.REPOS and tag != "arch"]
-            spaces   = queue_retire.microspaces(root) if repos else {}  # the address lookup is a subprocess: only an item with another repo's tag needs it
+            spaces   = self.microspaces() if repos else {}  # the address lookup is a subprocess: only an item with another repo's tag needs it
             suffixes = [spec.suffix for stage in STAGES[STAGES.index("code"):] if (spec := queue_fill.STARTS.get(stage)) and spec.suffix]
             homes    = [root, *(spaces[tag] for tag in item.tags if tag in spaces and tag in backlog.REPOS)]
             self.worked[item.full_id] = any(queue_retire.item_agents(item.id, home, suffixes) for home in homes)
@@ -2876,7 +2981,7 @@ class Queues:
             immediate    = item.wave == "immediate"
             notes.append(f"{item.id}: {item.wave} → {queue}-{state}{', priority immediate' * immediate}{', needs-human' * flagged}")
             if item.wave in ("uber", "later") and item.priority in ("top", "high"):
-                notes.append(f"  the human: {item.id} is {item.priority} in {item.wave}; it would now start ahead of next items")
+                notes.append(f"  The human: {item.id} is {item.priority} in {item.wave}; it would now start ahead of next items")
             if not dry_run:
                 if immediate:
                     backlog.set_with_pbl(self.paths.backlog, item, "priority", "immediate")
@@ -3316,10 +3421,6 @@ class Column:
     def total(self) -> Count:
         return sum(sum(counter.values()) for counter in (*self.counts, *self.held, self.below))
 
-    @property
-    def admitted(self) -> Count:
-        return self.total - sum(self.below.values())
-
 
 @dataclass(frozen=True)
 class Chart:
@@ -3375,22 +3476,16 @@ class Chart:
         return {key: tuple(labels) for key, labels in items.items()}
 
     def to_svg(self) -> str:
-        placed = self._placed()
-        last   = placed[-1]
-        right  = last[2] + len(last[0].counts) * (self.WIDTH + 2) - 2 + self.GAP
-        width  = right + 14
-        parts  = [self._grid(self.left, right), self._scale(self.left, "end", -4), self._stamp()]
-        parts += [self._divider(x, column.name in MACRO_STARTS) for column, index, x in placed if index]
-        parts += [self._brackets(placed)]
-        parts += [self._stage(column, x) for column, _, x in placed]
-        parts += [self._popups(placed, width)]
+        # The human, 2026-12-17 18:17 (175509): two charts, one above the other: active items on top, the cross-hatched (paused and waiting) below
+        width  = self._right() + 14
+        parts  = [self.panel(), f'<g transform="translate(0,{self.HEIGHT})">{self.panel(lower=True)}</g>']
         return (
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{self.HEIGHT}" viewBox="0 0 {width} {self.HEIGHT}" font-family="-apple-system, Helvetica, Arial, sans-serif">'
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{self.TOTAL}" viewBox="0 0 {width} {self.TOTAL}" font-family="-apple-system, Helvetica, Arial, sans-serif">'
             '<style>.stamp{fill:#8e8e93;font-size:8px}'
             '.axis{fill:#8e8e93;font-size:8px}.label{fill:#aeaeb2;font-size:10px;text-anchor:middle}'
             '.macro{fill:#aeaeb2;font-size:10px;text-anchor:middle}.count{font-size:8px;text-anchor:middle}text{pointer-events:none}.entrance{fill:#8e8e93;font-size:7px;text-anchor:middle}.off{fill:#636366}'
             '.pop:target{display:inline}.pop text{fill:#d1d1d6;font-size:8px}.pop .head{fill:#ffffff;font-size:9px}.pop .row{font-family:ui-monospace,Menlo,monospace}.shut{cursor:default}</style>'
-            f'{self._defs(width)}<a href="#{self.SHUT}" class="shut"><rect width="{width}" height="{self.HEIGHT}" fill="{self.BACK}" rx="10"/></a>{"".join(parts)}</svg>\n'
+            f'{self._defs(width)}<a href="#{self.SHUT}" class="shut"><rect width="{width}" height="{self.TOTAL}" fill="{self.BACK}" rx="10"/></a>{"".join(parts)}</svg>\n'
         )
 
     def to_html(self) -> str:
@@ -3402,6 +3497,27 @@ class Chart:
             f'</head><body>{self.to_svg()}</body></html>\n'
         )
 
+    def _right(self) -> int:
+        last = self._placed(self.columns)[-1]
+        return last[2] + len(last[0].counts) * (self.WIDTH + 2) - 2 + self.GAP
+
+    def panel(self, lower: bool = False) -> str:
+        none    = lambda: (Counter(), Counter(), Counter())
+        marked  = lambda column, held: {key: labels for key, labels in column.items.items() if (key[1] == "held") == held}
+        columns = tuple(replace(column, counts=none(), below=Counter(), items=marked(column, True)) if lower else replace(column, held=none(), items=marked(column, False)) for column in self.columns)
+        right   = self._right()
+        placed  = self._placed(columns)
+        width   = right + 14
+        parts   = [self._grid(self.left, right), self._scale(self.left, "end", -4), self._caption() if lower else self._stamp()]
+        parts += [self._divider(x, column.name in MACRO_STARTS) for column, index, x in placed if index]
+        parts += [self._brackets(placed)]
+        parts += [self._stage(column, x, lower) for column, _, x in placed]
+        parts += [self._popups(placed, width)]
+        return "".join(parts)
+
+    def _caption(self) -> str:
+        return f'<text x="{self.EDGE + 4}" y="{self.HEIGHT - 9}" class="stamp">paused and waiting items (cross-hatched)</text>'
+
     def _defs(self, width: int) -> str:
         clip  = f'<clipPath id="plot"><rect x="0" y="{self.BASE - self.PLOT}" width="{width}" height="{self.PLOT + 20}"/></clipPath>'
         hatch = f'<pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" stroke="{self.BACK}" stroke-width="1.2"/></pattern>'
@@ -3409,24 +3525,18 @@ class Chart:
 
     def _brackets(self, placed: list[tuple[Column, int, int]]) -> str:
         spans = {column.name: (x, x + len(column.counts) * (self.WIDTH + 2) - 2) for column, _, x in placed}
-        sizes = {column.name: (column.admitted, column.total) for column, _, _ in placed}
         y     = self.BASE - self.PLOT - 20
         parts: list[str] = []
         for name, stages in MACRO_STAGES.items():
             if ends := [spans[stage] for stage in stages if stage in spans]:
                 left, right = ends[0][0] - 4, ends[-1][1] + 4
-                parts.append(f'<path d="M{left} {y + 5}V{y}H{right}V{y + 5}" fill="none" {BARRIER}/><text x="{(left + right) / 2}" y="{y - 5}" class="macro">{escape(name)} ({self._of([sizes[stage] for stage in stages if stage in sizes])})</text>')
+                parts.append(f'<path d="M{left} {y + 5}V{y}H{right}V{y + 5}" fill="none" {BARRIER}/><text x="{(left + right) / 2}" y="{y - 5}" class="macro">{escape(name)}</text>')
         return "".join(parts)
 
-    @staticmethod
-    def _of(sizes: list[tuple[Count, Count]]) -> str:
-        # The human, 2026-12-06 20:01: x of y, where x leaves out only the items waiting below their queue's entrance
-        return f"{sum(admitted for admitted, _ in sizes)} of {sum(total for _, total in sizes)}"
-
-    def _placed(self) -> list[tuple[Column, int, int]]:
+    def _placed(self, columns: tuple[Column, ...]) -> list[tuple[Column, int, int]]:
         placed: list[tuple[Column, int, int]] = []
         x = self.left + self.GAP
-        for index, column in enumerate(self.columns):
+        for index, column in enumerate(columns):
             x += 22 * bool(index)
             placed.append((column, index, x))
             x += len(column.counts) * (self.WIDTH + 2) - 2
@@ -3443,6 +3553,10 @@ class Chart:
     @property
     def HEIGHT(self) -> int:
         return self.CANVAS + self.BRACKET
+
+    @property
+    def TOTAL(self) -> int:
+        return 2 * self.HEIGHT
 
     @property
     def step(self) -> Count:
@@ -3474,16 +3588,19 @@ class Chart:
     def _stamp(self) -> str:
         return f'<text x="{self.EDGE + 4}" y="{self.HEIGHT - 9}" class="stamp">{escape(self.pulse or self.stamp)}</text>'
 
-    def _stage(self, column: Column, x: int) -> str:
+    def _stage(self, column: Column, x: int, lower: bool = False) -> str:
         span   = len(column.counts) * (self.WIDTH + 2) - 2
         words  = column.name.replace("-", " ").split(" ", 1)
         dim    = "" if column.active else " off"
         parts  = [f'<text x="{x + span / 2}" y="{self.BASE + 18 + 12 * line}" class="label{dim}">{escape(word)}</text>' for line, word in enumerate(words)]
-        parts += [f'<text x="{x + span / 2}" y="{self.BASE - self.PLOT - 10 + 8 * line}" class="entrance{dim}">{escape(text)}</text>' for line, text in enumerate(column.entrance_words) if text]
+        parts += [f'<text x="{x + span / 2}" y="{self.BASE - self.PLOT - 10 + 8 * line}" class="entrance{dim}">{escape(text)}</text>' for line, text in enumerate(column.entrance_words) if text and not lower]
         for index, state in enumerate(STATES):
             count, below, held = self._layers(column, index)
             items = {(mark, priority): labels for (at, mark, priority), labels in column.items.items() if at == index}
-            parts.append(self._column_svg(column.name, state, count, x + index * (self.WIDTH + 2), below, column.gate is not None and index == 0, held, items))
+            left = x + index * (self.WIDTH + 2)
+            if index == 1 and column.active and column.limit is not None and not lower:
+                parts.append(self._bar(left, float(self.BASE - min(column.limit * self.unit, self.PLOT) - 2), "limit"))
+            parts.append(self._column_svg(column.name, state, count, left, below, column.gate is not None and index == 0, held, items))
         return "".join(parts) if column.active else f'<g opacity="0.4">{"".join(parts)}</g>'
 
     @staticmethod
@@ -3579,13 +3696,15 @@ class Chart:
         return f'<g clip-path="url(#plot)">{"".join(parts)}</g>{self._gate_line(x, gate) if gated and below else ""}{counts}'
 
     def _gate_line(self, x: int, height: Pixels) -> str:
-        y    = float(self.BASE - min(height, self.PLOT))
+        return self._bar(x, float(self.BASE - min(height, self.PLOT)), "gate")
+
+    def _bar(self, x: int, y: Pixels, css: str) -> str:
         line = f'x1="{x - 3}" y1="{y}" x2="{x + self.WIDTH + 3}" y2="{y}"'
-        return f'<line {line} stroke="{self.BACK}" stroke-width="4"/><line {line} class="gate" {BARRIER}/>'
+        return f'<line {line} stroke="{self.BACK}" stroke-width="4" pointer-events="none"/><line {line} class="{css}" {BARRIER} pointer-events="none"/>'
 
 
 
 if __name__ == "__main__":  # pragma: no cover
-    import _queues as queues  # the copy imported as __main__ would load a second time
+    import queues  # the copy imported as __main__ would load a second time
 
     sys.exit(queues.main(sys.argv[1:]))

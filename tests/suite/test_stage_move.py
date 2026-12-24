@@ -137,7 +137,7 @@ def test_only_the_next_step_of_the_items_own_stage_or_a_send_back_is_allowed(wor
     ("review-analysis-doing", "analyse-todo"),
     ("review-design-done", "design-todo"),
     ("review-arch-doing", "design-todo"),
-    ("review-test-doing",  "build-test-todo"),
+    ("review-test-doing",  "test-todo"),
     ("publish-doing",      "build-release-todo"),
 ])
 def test_an_item_can_be_sent_back_to_an_earlier_stages_todo(world: World, run_script: RunScript, tags: str, stage: str) -> None:

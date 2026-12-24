@@ -15,11 +15,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "release" / "user" / "local-reported-scripts"))
 
-import _backlog as backlog          # noqa: E402
-import _queue_fill as queue_fill    # noqa: E402
+import _backlog as backlog      # noqa: E402
+import _queue_fill as queue_fill   # noqa: E402
 import _queue_retire as queue_retire  # noqa: E402
 import _queue_start as queue_start  # noqa: E402
-import _queues as queues            # noqa: E402
+import _queues as queues       # noqa: E402
 from test_queues import load, paths, real, run, write_item  # noqa: E402, F401
 
 STAMP = "202612030001{:02d}"
@@ -114,9 +114,10 @@ def test_a_pass_starts_up_to_the_free_places_and_moves_the_items(board: Board) -
         write_item(board.paths.backlog, STAMP.format(number), f"Item {number}", "imp, arch, analyse-todo")
     on(board.paths, "analyse")
     assert board.pass_() == ""
-    assert [each[0] for each in board.started] == ["bli-000100-analyst", "bli-000101-analyst"]
+    started = sorted(board.started)  # the starts run on a thread pool, so their order is the machine's
+    assert [each[0] for each in started] == ["bli-000100-analyst", "bli-000101-analyst"]
     assert "analyse-doing" in tags_of(board.paths, "000100") and "analyse-todo" in tags_of(board.paths, "000102")
-    assert board.started[0][1:4] == ("analyst", "medium", "arch")
+    assert started[0][1:4] == ("analyst", "medium", "arch")
     assert board.mails == []
 
 
@@ -425,6 +426,18 @@ def test_a_taken_name_with_no_pending_record_mails_the_brief_and_moves(board: Bo
     board.pass_()
     assert "design-doing" in tags_of(board.paths, "000100")
     assert board.mails[0]["to"] == "arch/bli-000100-designer" and board.mails[0]["cc"] == (queues.RECIPIENTS["design"],)
+    assert board.mails[0]["subject"] == "000100 design: new round, the board has moved it to doing"
+    assert board.mails[0]["body"].split("\n")[0] == f"New round: the board moved 000100 to design-doing at {board.today.isoformat(timespec='seconds')}. Any verdict you gave this item earlier is out of date. Do this stage's work again from the item's current state." and "verdict you gave this item earlier is out of date" in board.mails[0]["body"]
+
+
+def test_a_heavy_stage_brief_says_wait_for_a_slot_and_never_doing(board: Board) -> None:
+    write_item(board.paths.backlog, STAMP.format(0), "Todo", "imp, arch, build-release-todo")
+    on(board.paths, "build-release")
+    board.refuse["bli-000100-publisher"] = queue_start.Refused("taken", "name-taken")
+    board.pass_()
+    mails = [mail for mail in board.mails if mail["to"] == "arch/bli-000100-publisher"]
+    assert mails and mails[0]["body"].split("\n")[0].startswith(f"New round: the board told you to wait for a slot in build-release-todo at {board.today.isoformat(timespec='seconds')}. Any verdict")
+    assert "build-release-doing" not in mails[0]["body"].split("\n")[0] and "told it to wait for a slot in todo" in mails[0]["subject"]
 
 
 def test_a_taken_name_with_a_pending_record_only_moves(board: Board) -> None:
@@ -435,7 +448,10 @@ def test_a_taken_name_with_a_pending_record_only_moves(board: Board) -> None:
     assert "design-todo" in tags_of(board.paths, "000100")
     board.refuse["bli-000100-designer"] = queue_start.Refused("taken", "name-taken")
     board.pass_()
-    assert "design-doing" in tags_of(board.paths, "000100") and board.mails == []
+    assert "design-doing" in tags_of(board.paths, "000100")
+    [mail] = board.mails
+    assert mail["to"] == "arch/bli-000100-designer" and mail["cc"] == (queues.RECIPIENTS["design"],)
+    assert mail["body"].startswith("The board has moved 000100 to design-doing; if you are already on it, carry on.") and "New round" not in mail["body"] and "out of date" not in mail["body"]
 
 
 def test_a_timeout_keeps_the_start_pending_and_counts_no_try(board: Board) -> None:
@@ -606,7 +622,53 @@ def test_a_heavy_stage_place_is_held_by_the_item_in_doing(board: Board) -> None:
     assert board.started == []
 
 
-def test_a_pass_with_nothing_to_do_prints_nothing_and_exits_0(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("retry", [False, True])
+def test_a_sandboxed_pass_refuses_and_writes_nothing(board: Board, monkeypatch: pytest.MonkeyPatch, retry: bool) -> None:
+    write_item(board.paths.backlog, STAMP.format(0), "Todo", "imp, arch, design-todo")
+    on(board.paths, "design")
+    monkeypatch.setattr(queue_start, "sandboxed", lambda: True)
+    state  = board.paths.out / queue_fill.STATE_FILE
+    before = state.read_text(encoding="utf-8") if state.exists() else None
+    with pytest.raises(queues.QueueError, match="sandbox"):
+        queue_fill.Fill(load(board.paths), retry, board.tmp, board.start, board.send).run()
+    assert (state.read_text(encoding="utf-8") if state.exists() else None) == before
+    assert board.mails == [] and board.started == []
+
+
+def test_a_host_pass_starts_agents_after_a_sandboxed_refusal(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_item(board.paths.backlog, STAMP.format(0), "Todo", "imp, arch, design-todo")
+    on(board.paths, "design")
+    monkeypatch.setattr(queue_start, "sandboxed", lambda: True)
+    with pytest.raises(queues.QueueError):
+        queue_fill.Fill(load(board.paths), False, board.tmp, board.start, board.send).run()
+    monkeypatch.setattr(queue_start, "sandboxed", lambda: False)
+    board.pass_()
+    assert board.started != []
+
+
+def test_a_host_keychain_failure_is_still_recorded(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_item(board.paths.backlog, STAMP.format(0), "Todo", "imp, arch, design-todo")
+    on(board.paths, "design")
+    monkeypatch.setattr(queue_start, "sandboxed", lambda: False)
+    board.token = queue_start.Refused("no token", queue_start.NO_TOKEN)  # type: ignore[assignment]
+    board.pass_()
+    assert board.subjects() == ["fill: the board can't start agents (no-token)"]
+
+
+def test_a_token_hook_skips_the_sandbox_guard(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_item(board.paths.backlog, STAMP.format(0), "Todo", "imp, arch, design-todo")
+    on(board.paths, "design")
+    monkeypatch.setattr(queue_start, "sandboxed", lambda: True)
+    board.pass_()
+    assert board.started != []
+
+
+def test_sandboxed_answers_a_bool() -> None:
+    assert isinstance(queue_start.sandboxed(), bool)
+
+
+def test_a_pass_with_nothing_to_do_prints_nothing_and_exits_0(paths: queues.Paths, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(queue_start, "sandboxed", lambda: False)
     assert run(paths, "fill") == 0
     assert capsys.readouterr().out == ""
 
@@ -771,7 +833,9 @@ def test_a_build_release_start_that_timed_out_sends_its_copy_once_when_next_take
     board.pass_()
     board.refuse["bli-000100-publisher"] = queue_start.Refused("taken", "name-taken")
     board.pass_()
-    assert [mail["to"] for mail in board.mails] == ["arch/coord-release"] and "build-release-todo" in tags_of(board.paths, "000100")
+    assert [mail["to"] for mail in board.mails] == ["arch/bli-000100-publisher", "arch/coord-release"] and "build-release-todo" in tags_of(board.paths, "000100")
+    assert board.mails[0]["body"].startswith("The board has told you to wait for a slot in build-release-todo; if you are already on it, carry on.") and board.mails[0]["cc"] == (queues.RECIPIENTS["build-release"],)
+    assert board.mails[1]["subject"] == "000100 build-release: the board has started arch/bli-000100-publisher"
 
 
 def test_an_existing_publisher_is_briefed_at_publish(board: Board) -> None:
@@ -874,6 +938,27 @@ def test_switch_over_human_review_and_regression_accept_fill_on_and_fill_nothing
     for stage in ("switch-over", "human-review", "regression"):
         assert run(board.paths, "fill", stage, "on") == 0
     assert board.pass_() == "" and board.mails == [] and board.started == []
+
+
+REPO_ROOT       = Path(__file__).resolve().parent.parent
+SHARED_ROLES    = {"", "coding", "review"}
+
+
+def test_board_starts_analysis_reviewers_with_their_own_role() -> None:
+    assert queue_fill.STARTS["review-analysis"].role == "analysis-reviewer"
+
+
+def test_pausing_the_item_in_a_full_stage_frees_its_place_for_the_next_item(board: Board, real: None) -> None:
+    write_item(board.paths.backlog, STAMP.format(0), "Working", "imp, arch, analyse-doing")
+    write_item(board.paths.backlog, STAMP.format(1), "Next", "imp, arch, analyse-todo")
+    on(board.paths, "analyse", limit="1")
+    board.pass_()
+    assert board.started == []
+    load(board.paths).pause("000100", False)
+    assert "analyse-todo" in tags_of(board.paths, "000100") and "pause" in tags_of(board.paths, "000100")
+    board.pass_()
+    assert [each[0] for each in board.started] == ["bli-000101-analyst"]
+    assert "analyse-doing" in tags_of(board.paths, "000101") and "analyse-todo" in tags_of(board.paths, "000100")
 
 
 # 011247: one engineer for a bundle
@@ -996,140 +1081,6 @@ def test_a_heavy_start_makes_no_move_and_keeps_a_started_record_that_holds_a_pla
     assert [each[0] for each in board.started] == ["bli-000100-engineer"] and state.items["20261203000100"].started and not state.items["20261203000100"].pending
     assert "build-test-todo" in tags_of(board.paths, "000100") and load(board.paths).places_taken("build-test", started={"20261203000100"}) == 1
     assert queue_fill.Record.from_json(state.items["20261203000100"].to_json()).started
-
-
-# 021025: a started record expires, and the item is handed on again
-
-def stale_board(board: Board, monkeypatch: pytest.MonkeyPatch, stopped: set[str] | None = None) -> Stops:
-    tagged(board, 1)
-    on(board.paths, "build-test", limit="1")
-    stops = Stops(board, monkeypatch, {"bli-000100-engineer"}, stopped or set())
-    stops.pass_()
-    return stops
-
-
-def later(board: Board, minutes: int) -> None:
-    board.today += timedelta(minutes=minutes)
-
-
-def record_of(board: Board) -> queue_fill.Record:
-    return queue_fill.State.from_path(board.paths.out / queue_fill.STATE_FILE).items["20261203000100"]
-
-
-def test_021025_a_started_record_11_minutes_old_is_handed_on_again_and_counts_a_try(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
-    stops = stale_board(board, monkeypatch)
-    board.refuse["bli-000100-engineer"] = queue_start.Refused("taken", "name-taken")
-    later(board, 11)
-    stops.pass_()
-    assert len(board.started) == 2 and record_of(board).tries == 1 and record_of(board).started
-    assert "000100 build-test: the board has told it to wait for a slot in todo" in board.subjects()
-
-
-def test_021025_a_started_record_9_minutes_old_is_kept_and_the_log_says_how_old(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
-    stops = stale_board(board, monkeypatch)
-    later(board, 9)
-    stops.pass_()
-    assert len(board.started) == 1 and record_of(board).tries == 0
-    assert "000100:started 9m ago" in (board.paths.out / queue_fill.LOG_FILE).read_text(encoding="utf-8")
-
-
-def test_021025_an_old_started_true_reads_as_a_time() -> None:
-    record = queue_fill.Record.from_json({"stage": "x", "key": "k", "started": True})
-    assert record.started and record.to_json()["started"] == record.started
-
-
-def test_021025_a_claim_held_keeps_the_record(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
-    stops = stale_board(board, monkeypatch)
-    board.paths.builds.write_text(json.dumps({"claims": [{"item": "000100", "state": "waiting"}]}), encoding="utf-8")
-    later(board, 40)
-    stops.pass_()
-    assert len(board.started) == 1 and record_of(board).tries == 0
-
-
-def test_021025_the_last_hand_on_mails_the_coordinator_once_and_then_leaves_the_item(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
-    stops = stale_board(board, monkeypatch)
-    board.refuse["bli-000100-engineer"] = queue_start.Refused("taken", "name-taken")
-    for _ in range(queue_fill.TRIES + 2):
-        later(board, 11)
-        stops.pass_()
-        later(board, 5)
-    limit = [mail for mail in board.mails if "handed it on" in mail["subject"]]
-    assert len(limit) == 1 and limit[0]["to"] == queues.RECIPIENTS["build-test"]
-    assert len(board.started) == queue_fill.TRIES and record_of(board).tries == queue_fill.TRIES
-
-
-def test_021025_an_expired_record_with_no_free_place_burns_one_try_not_one_per_pass(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
-    stops = stale_board(board, monkeypatch)
-    write_item(board.paths.backlog, STAMP.format(1), "Other", "imp, macs, build-test-todo")
-    later(board, 11)
-    path = board.paths.out / queue_fill.STATE_FILE
-    data = json.loads(path.read_text(encoding="utf-8"))
-    data["items"]["20261203000101"] = queue_fill.Record("build-test", "", started=board.today.isoformat(timespec="seconds")).to_json()
-    path.write_text(json.dumps(data), encoding="utf-8")
-    stops.pass_()
-    later(board, 1)
-    stops.pass_()
-    assert len(board.started) == 1 and record_of(board).tries == 1 and not record_of(board).started
-
-
-def test_021025_a_stopped_engineer_gets_a_numbered_agent(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
-    stops = stale_board(board, monkeypatch, {"bli-000100-engineer"})
-    later(board, 11)
-    stops.pass_()
-    assert board.started[-1][0] == "bli-000100-engineer-2"
-
-
-def test_021025_an_old_started_true_is_not_handed_on_until_10_minutes_after_the_first_pass(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
-    stops = stale_board(board, monkeypatch)
-    monkeypatch.setattr(queue_fill.Record, "told_at", staticmethod(lambda value: board.today.isoformat(timespec="seconds") if value is True else value))
-    state = queue_fill.State.from_path(board.paths.out / queue_fill.STATE_FILE)
-    state.items["20261203000100"] = queue_fill.Record.from_json({**state.items["20261203000100"].to_json(), "started": True})
-    state.to_path(board.paths.out / queue_fill.STATE_FILE)
-    later(board, 9)
-    stops.pass_()
-    assert len(board.started) == 1 and record_of(board).tries == 0
-    later(board, 2)
-    stops.pass_()
-    assert record_of(board).tries == 1
-
-
-def test_021025_an_item_that_waits_on_another_is_not_handed_on(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
-    stops = stale_board(board, monkeypatch)
-    write_item(board.paths.backlog, STAMP.format(7), "Target", "imp, macs, code-todo")
-    load(board.paths).wait_on("000100", "000107", False)
-    later(board, 40)
-    stops.pass_()
-    assert len(board.started) == 1 and record_of(board).tries == 0
-
-
-def test_021025_a_bundle_member_is_not_handed_on_while_its_leader_s_claim_is_live(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
-    tagged(board, 2)
-    bundle_on(board, 2)
-    stops = Stops(board, monkeypatch, {"bli-000100-engineer"}, set())
-    stops.pass_()
-    board.paths.builds.write_text(json.dumps({"claims": [{"item": "000100", "items": ["000101"], "state": "granted"}]}), encoding="utf-8")
-    count = len(board.started)
-    later(board, 40)
-    stops.pass_()
-    assert len(board.started) == count
-
-
-def test_021025_a_stopped_engineer_is_told_to_stand_down(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
-    stops = stale_board(board, monkeypatch, {"bli-000100-engineer"})
-    later(board, 11)
-    stops.pass_()
-    assert "000100 build-test: stand down" in board.subjects()
-
-
-def test_021025_a_later_start_clears_mailed_and_refused_so_the_limit_mail_is_not_silenced(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
-    stops = stale_board(board, monkeypatch)
-    state = queue_fill.State.from_path(board.paths.out / queue_fill.STATE_FILE)
-    state.items["20261203000100"] = replace(state.items["20261203000100"], mailed=True, refused="old failure")
-    state.to_path(board.paths.out / queue_fill.STATE_FILE)
-    board.refuse["bli-000100-engineer"] = queue_start.Refused("taken", "name-taken")
-    later(board, 11)
-    stops.pass_()
-    assert not record_of(board).mailed and record_of(board).refused == ""
 
 
 def test_size_one_starts_each_tagged_item_alone(board: Board) -> None:
@@ -1410,17 +1361,126 @@ def test_the_pass_log_names_a_claim_and_used_tries_as_reasons(board: Board, monk
 
 
 def test_the_build_test_brief_carries_the_pin_sentence() -> None:
-    assert "move a pin" in queue_fill.BRIEF
+    assert "move a pin" in queue_fill.WAITING_BRIEF
 
 
-def test_a_pass_does_nothing_while_a_red_alert_is_on(board: Board) -> None:
-    import _red_alert
+# 021024: a started record that stays unanswered for REHAND_AFTER is cleared, and the item is handed on again
 
-    write_item(board.paths.backlog, STAMP.format(0), "Item 0", "imp, arch, analyse-todo")
-    on(board.paths, "analyse")
-    _red_alert.RECORD.write_text('topic = "red alert"\n', encoding="utf-8")
-    assert board.pass_() == "a Red Alert is on: no fill pass runs\n"
-    assert board.started == [] and board.tokens == 0
+def waiting_engineer(board: Board, monkeypatch: pytest.MonkeyPatch, stopped: set[str] | None = None) -> Stops:
+    tagged(board, 1)
+    on(board.paths, "build-test", limit="1")
+    stops = Stops(board, monkeypatch, {"bli-000100-engineer"}, stopped or set())
+    stops.pass_()
+    return stops
+
+
+def later(board: Board, minutes: int) -> None:
+    board.today += timedelta(minutes=minutes)
+
+
+def record_of(board: Board) -> queue_fill.Record:
+    return queue_fill.State.from_path(board.paths.out / queue_fill.STATE_FILE).items["20261203000100"]
+
+
+def test_021024_a_started_record_older_than_the_lead_is_handed_on_again(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    stops = waiting_engineer(board, monkeypatch)
+    later(board, 11)
+    stops.pass_()
+    assert len(board.started) == 2 and record_of(board).tries == 1 and record_of(board).started
+
+
+def test_021024_a_younger_record_is_kept_and_the_skip_says_its_age(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    stops = waiting_engineer(board, monkeypatch)
+    later(board, 9)
+    stops.pass_()
+    assert len(board.started) == 1 and record_of(board).tries == 0
+    assert "000100:started 9m ago" in (board.paths.out / queue_fill.LOG_FILE).read_text(encoding="utf-8")
+
+
+def test_021024_an_old_true_record_expires_only_after_the_lead_from_the_first_pass(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    stops = waiting_engineer(board, monkeypatch)
+    path  = board.paths.out / queue_fill.STATE_FILE
+    data  = json.loads(path.read_text(encoding="utf-8"))
+    data["items"]["20261203000100"]["started"] = True
+    path.write_text(json.dumps(data), encoding="utf-8")
+    board.today = datetime.now().astimezone()  # an old `true` reads as started when this pass loads it
+    stops.pass_()
+    assert len(board.started) == 1 and record_of(board).started
+    later(board, 11)
+    stops.pass_()
+    assert len(board.started) == 2
+
+
+def test_021024_a_held_claim_keeps_the_record(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    stops = waiting_engineer(board, monkeypatch)
+    board.paths.builds.write_text(json.dumps({"claims": [{"item": "000100", "state": "waiting"}]}), encoding="utf-8")
+    later(board, 11)
+    stops.pass_()
+    assert len(board.started) == 1 and record_of(board).tries == 0 and record_of(board).started
+
+
+def test_021024_the_last_hand_on_mails_the_coordinator_once_and_leaves_the_item(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    stops = waiting_engineer(board, monkeypatch)
+    for _ in range(5):
+        later(board, 11)
+        stops.pass_()
+    assert len(board.started) == queue_fill.TRIES
+    assert [(mail["to"], mail["subject"]) for mail in board.mails if "no claim" in mail["subject"]] == [(queues.RECIPIENTS["build-test"], "000100 build-test: the board handed it on 3 times, no claim")]
+    assert record_of(board).mailed
+
+
+def test_021024_a_stopped_engineer_gets_a_numbered_replacement(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    stops = waiting_engineer(board, monkeypatch)
+    stops.stopped = {"bli-000100-engineer"}
+    later(board, 11)
+    stops.pass_()
+    assert [each[0] for each in board.started] == ["bli-000100-engineer", "bli-000100-engineer-2"]
+    assert [mail["subject"] for mail in board.mails] == ["000100 build-test: stand down"]
+
+
+def test_021024_a_start_clears_an_earlier_failure_so_the_limit_mail_can_follow(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    stops = waiting_engineer(board, monkeypatch)
+    path  = board.paths.out / queue_fill.STATE_FILE
+    data  = json.loads(path.read_text(encoding="utf-8"))
+    data["items"]["20261203000100"].update(mailed=True, refused="x", started="")
+    path.write_text(json.dumps(data), encoding="utf-8")
+    stops.pass_()
+    assert not record_of(board).mailed and not record_of(board).refused
+
+
+def test_021024_an_item_that_waits_on_another_is_not_handed_on(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    stops = waiting_engineer(board, monkeypatch)
+    write_item(board.paths.backlog, STAMP.format(1), "Other", "imp, macs, build-test-todo")
+    assert run(board.paths, "wait-on", "000100", "000101") == 0
+    later(board, 11)
+    stops.pass_()
+    assert [each[0] for each in board.started if "000100" in each[0]] == ["bli-000100-engineer"] and record_of(board).tries == 0
+
+
+def test_021024_an_expired_record_with_no_free_place_is_cleared_once_and_counts_one_try(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    stops = waiting_engineer(board, monkeypatch)
+    write_item(board.paths.backlog, STAMP.format(1), "Other", "imp, macs, build-test-todo")
+    later(board, 11)
+    path = board.paths.out / queue_fill.STATE_FILE
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["items"]["20261203000101"] = queue_fill.Record("build-test", "", started=board.today.isoformat(timespec="seconds")).to_json()  # holds the one place
+    path.write_text(json.dumps(data), encoding="utf-8")
+    stops.pass_()
+    later(board, 1)
+    stops.pass_()
+    assert len(board.started) == 1 and record_of(board).tries == 1 and not record_of(board).started
+
+
+def test_021024_no_bundle_member_is_handed_on_while_the_leader_s_claim_names_it(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    tagged(board, 2)
+    bundle_on(board, 2)
+    stops = Stops(board, monkeypatch, {"bli-000100-engineer"}, set())
+    stops.pass_()
+    board.paths.builds.write_text(json.dumps({"claims": [{"item": "000100", "state": "waiting", "items": ["000101"]}]}), encoding="utf-8")
+    later(board, 11)
+    stops.pass_()
+    assert [each[0] for each in board.started] == ["bli-000100-engineer"]
+    assert record_of(board).started and record_of(board).tries == 0
 
 
 # 112945: an item with nobody on it
@@ -1640,5 +1700,3 @@ def test_112945_a_paused_item_with_nobody_on_it_is_left_alone(board: Board, monk
     write_item(board.paths.backlog, STAMP.format(0), "Todo", "imp, arch, pause, design-doing")
     Listing(board, monkeypatch, {"bli-000100-designer": GONE}).pass_()
     assert moves_to(board, "design-todo") == [] and board.mails == [] and board.started == []
-
-

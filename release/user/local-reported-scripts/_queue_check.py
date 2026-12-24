@@ -208,7 +208,7 @@ def id_pattern(item: backlog.Item) -> re.Pattern[str]:
 
 @cache
 def repos_under(root: Path, skip: Path | None, tagged: bool = True) -> list[Repo]:
-    # 180426: one list, so one set of Repo objects and their git reads, per process; queues.py watch clears it each tick
+    # 180426: one list, so one set of Repo objects and their git reads, per process; each board pass is a new process
     found = (Repo(folder) for folder in sorted(root.iterdir()) if (folder / ".git").exists() and (skip is None or folder.resolve() != skip.resolve()))
     return [repo for repo in found if repo.has_tags or not tagged]
 
@@ -468,7 +468,7 @@ class Check:
         if not board.exists():
             return ["the board has not been drawn: queues.py board"]
         age = self.now - datetime.fromtimestamp(board.stat().st_mtime).astimezone()
-        return [f"the watcher has stopped: the board is {int(age.total_seconds() // 60)} minutes old: start queues.py watch"] if age > STALE_BOARD else []
+        return [f"the board loop has stopped: the board is {int(age.total_seconds() // 60)} minutes old: check the board-draw row of services.toml"] if age > STALE_BOARD else []
 
     def _item_line(self, item: backlog.Item, twins: set[str], unmerged: dict[str, list[Commit]], untagged: dict[str, list[Commit]], released: dict[str, list[Commit]]) -> str:
         stage, state = queues.stage_of(item.tags) or ("", "")

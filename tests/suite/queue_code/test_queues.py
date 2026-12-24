@@ -18,7 +18,6 @@ from types   import SimpleNamespace
 
 import pytest
 
-
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "release" / "user" / "local-reported-scripts"))
 
 import _backlog as backlog  # noqa: E402
@@ -61,7 +60,7 @@ def paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> queues.Paths:
     write_item(folder, "20261203000007", "Closed", "job, install-doing", status="done")
     write_item(folder, "20261203000008", "Plain", "job", priority="medium")
     (folder / "_index.md").write_text("# index\n", encoding="utf-8")
-    (tmp_path / "queues.toml").write_text(FIXTURE_CONTROLS, encoding="utf-8")  # 112945: the stall settings are required, so the fixture states them
+    (tmp_path / "queues.toml").write_text(FIXTURE_CONTROLS, encoding="utf-8")  # 103504: the stall settings are required, so the fixture states them, beside the sections check wants
     return queues.Paths(folder, tmp_path / "queues.toml", tmp_path / "out", tmp_path / "builds.json", tmp_path / "build-queue.toml")
 
 
@@ -88,6 +87,10 @@ def fake(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPat
 
 def calls(log: Path) -> list[str]:
     return [line.split("--id ")[1] for line in log.read_text(encoding="utf-8").splitlines() if "--id " in line] if log.exists() else []
+
+
+def fid(seed: str) -> str:
+    return hashlib.sha1(seed.encode("utf-8")).hexdigest()
 
 
 def load(paths: queues.Paths) -> queues.Queues:
@@ -156,6 +159,14 @@ def test_controls_default_and_round_trip(tmp_path: Path) -> None:
     changed.to_path(target)
     again   = queues.Controls.from_path(target)
     assert again.queues["code"] == queues.Control("high", None) and "[heavy]" not in target.read_text(encoding="utf-8")
+
+
+def test_controls_keep_the_board_section_through_a_rewrite_112554(tmp_path: Path) -> None:
+    source = tmp_path / "queues.toml"
+    source.write_text(FIXTURE_CONTROLS, encoding="utf-8")
+    target = tmp_path / "again.toml"
+    queues.Controls.from_path(source).changed("code", "high", None).to_path(target)
+    assert queues.Controls.from_path(target).other["board"] == {"floor": 55, "heat-every": 60}
 
 
 def test_controls_keep_unknown_keys_such_as_enforce(tmp_path: Path) -> None:
@@ -299,31 +310,30 @@ def test_move_rewrites_the_tags_and_logs_it(paths: queues.Paths, fake: Path) -> 
 
 
 @pytest.mark.parametrize("missing", [False, True])
-def test_a_stage_move_start_logs_and_redraws_even_without_the_measures_module(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch, missing: bool) -> None:
+def test_a_stage_move_start_logs_and_asks_for_a_redraw_even_without_the_measures_module(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch, missing: bool) -> None:
     monkeypatch.setattr(queues, "DRAW_AFTER_MOVE", True)
     monkeypatch.setattr(queues.build_state, "read_heat", lambda: None)
     if missing:
-        monkeypatch.setitem(sys.modules, "_queue_measures", None)  # an import now raises ImportError
+        monkeypatch.setitem(sys.modules, "queue_measures", None)  # an import now raises ImportError
     assert load(paths).start("000002", by="stage-move") == "000002: code-todo → code-doing"
     [move] = queues.Moves(paths.moves).read()
     assert (move.target, move.by) == ("code-doing", "stage-move")
-    assert (paths.out / "backlog-queues.svg").exists() and (paths.out / "backlog-board.html").exists()
-    assert ("measures unavailable" in (paths.out / "backlog-board.html").read_text(encoding="utf-8")) is missing
+    assert len(list((paths.out / "board-requests").glob("*"))) == 1  # 112554: the board loop draws, not the move
 
 
-def test_a_move_from_the_command_line_logs_it_and_redraws_the_chart(paths: queues.Paths, fake: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_move_from_the_command_line_logs_it_and_asks_for_a_redraw(paths: queues.Paths, fake: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(queues, "DRAW_AFTER_MOVE", True)
     monkeypatch.setattr(queues.build_state, "read_heat", lambda: None)
     assert run(paths, "move", "000002", "review-code") == 0
     [move] = queues.Moves(paths.moves).read()
     assert (move.source, move.target, move.who) == ("code-todo", "review-code-todo", "tester")
-    assert (paths.out / "backlog-queues.svg").exists() and (paths.out / "backlog-board.html").exists()
+    assert list((paths.out / "board-requests").glob("*"))
 
 
 def test_every_write_that_moves_items_redraws_once_when_called_directly(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
     drawn: list[int] = []
     monkeypatch.setattr(queues, "DRAW_AFTER_MOVE", True)
-    monkeypatch.setattr(queues.Queues, "redraw", lambda self, heat=None: drawn.append(1) or "drew")
+    monkeypatch.setattr(queues.queue_board, "request", lambda out: drawn.append(1))
     write_item(paths.backlog, "20261203000030", "Reviewing", "imp, arch, review-code-todo")
     loaded = load(paths)
     loaded.start("000002")
@@ -341,9 +351,10 @@ def test_a_call_inside_another_draws_only_at_the_outer_one(monkeypatch: pytest.M
     drawn: list[str] = []
     monkeypatch.setattr(queues, "DRAW_AFTER_MOVE", True)
 
+    monkeypatch.setattr(queues.queue_board, "request", lambda out: drawn.append("drew"))
+
     class Fake:
-        def redraw(self) -> None:
-            drawn.append("drew")
+        paths = SimpleNamespace(out=Path("unused"))
 
         @queues.redrawn
         def inner(self) -> str:
@@ -409,7 +420,7 @@ def test_no_other_write_draws_the_chart(paths: queues.Paths, fake: Path) -> None
 
 def test_the_chart_file_says_which_code_drew_it() -> None:
     comment = queues.writer_comment()
-    assert re.fullmatch(r"<!-- drawn by _queues\.py [0-9a-f]{12} -->\n", comment)
+    assert re.fullmatch(r"<!-- drawn by _?queues\.py [0-9a-f]{12} -->\n", comment)
     assert hashlib.sha256(Path(queues.__file__).read_bytes()).hexdigest()[:12] in comment
 
 
@@ -605,8 +616,8 @@ def test_move_to_doing_refused_at_the_limit(paths: queues.Paths, fake: Path) -> 
 
 def test_an_item_put_back_from_doing_to_todo_in_one_queue_waits_below_the_gate_again(paths: queues.Paths, fake: Path) -> None:
     moves = queues.Moves(paths.moves)
-    moves.append(queues.Move("2026-12-07T10:00:00+08:00", "20261203000002", "", "code-doing", "x"))
-    moves.append(queues.Move("2026-12-07T10:00:00+08:00", "20261203000002", "code-doing", "code-todo", "x"))
+    moves.append(queues.Move("2026-12-06T10:00:00+08:00", "20261203000002", "", "code-doing", "x"))
+    moves.append(queues.Move("2026-12-06T10:00:00+08:00", "20261203000002", "code-doing", "code-todo", "x"))
     run(paths, "entrance", "code", "closed")
     item = next(item for item in load(paths).items if item.id == "000002")
     assert "waits in todo" in load(paths).may_start(item, "code")
@@ -615,9 +626,9 @@ def test_an_item_put_back_from_doing_to_todo_in_one_queue_waits_below_the_gate_a
 
 def test_an_item_bounced_back_from_review_code_waits_below_the_gate_234719(paths: queues.Paths, fake: Path) -> None:
     moves = queues.Moves(paths.moves)
-    moves.append(queues.Move("2026-12-07T10:00:00+08:00", "20261203000002", "", "code-doing", "x"))
-    moves.append(queues.Move("2026-12-07T10:00:00+08:00", "20261203000002", "code-doing", "review-code-todo", "x"))
-    moves.append(queues.Move("2026-12-07T10:00:00+08:00", "20261203000002", "review-code-doing", "code-todo", "x"))
+    moves.append(queues.Move("2026-12-06T10:00:00+08:00", "20261203000002", "", "code-doing", "x"))
+    moves.append(queues.Move("2026-12-06T10:00:00+08:00", "20261203000002", "code-doing", "review-code-todo", "x"))
+    moves.append(queues.Move("2026-12-06T10:00:00+08:00", "20261203000002", "review-code-doing", "code-todo", "x"))
     run(paths, "entrance", "code", "closed")
     item = next(item for item in load(paths).items if item.id == "000002")
     assert load(paths).split_at_gate("code", [item]) == ([], [item])
@@ -628,9 +639,9 @@ def test_an_item_bounced_back_from_review_code_waits_below_the_gate_234719(paths
 
 def test_queues_next_skips_a_sent_back_item_below_the_gate_234719(paths: queues.Paths, fake: Path) -> None:
     moves = queues.Moves(paths.moves)
-    moves.append(queues.Move("2026-12-07T10:00:00+08:00", "20261203000002", "", "code-doing", "x"))
-    moves.append(queues.Move("2026-12-07T10:00:00+08:00", "20261203000002", "code-doing", "review-code-todo", "x"))
-    moves.append(queues.Move("2026-12-07T10:00:00+08:00", "20261203000002", "review-code-doing", "code-todo", "x"))
+    moves.append(queues.Move("2026-12-06T10:00:00+08:00", "20261203000002", "", "code-doing", "x"))
+    moves.append(queues.Move("2026-12-06T10:00:00+08:00", "20261203000002", "code-doing", "review-code-todo", "x"))
+    moves.append(queues.Move("2026-12-06T10:00:00+08:00", "20261203000002", "review-code-doing", "code-todo", "x"))
     run(paths, "entrance", "code", "closed")
     assert "000002" not in [item.id for item in load(paths).ready("code")]
     assert "000002" not in load(paths).next("code", False)
@@ -740,7 +751,7 @@ def test_main_reports_errors(paths: queues.Paths, capsys: pytest.CaptureFixture[
 def test_main_show_next_and_board(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(paths, "show", "test") == 0 and run(paths, "next", "code") == 0 and run(paths, "board") == 0
     out = capsys.readouterr().out
-    assert "test · 1 todo, 0 doing /" in out and "000003 immediate Gamma" in out and "wrote" in out
+    assert "test · 1 todo, 0 doing /" in out and "000003 immediate Gamma" in out and "wrote" not in out and (paths.out / "board.json").exists()
 
 
 def board_for(paths: queues.Paths) -> str:
@@ -795,7 +806,7 @@ def test_chart_has_a_fixed_height_and_shows_every_item_without_a_cut_or_a_wait_c
     chart = queues.Chart.from_queues(queues_, "now")
     svg   = chart.to_svg()
     assert len(below) == 21 and len(above) == 60 and "wait</text>" not in svg
-    assert int(re.search(r'<svg[^>]* height="(\d+)"', svg).group(1)) == chart.HEIGHT
+    assert int(re.search(r'<svg[^>]* height="(\d+)"', svg).group(1)) == chart.TOTAL
     assert 'class="total"' not in svg and "limit" not in svg
     assert "analyse todo: none 21 " in svg and "analyse todo: high " in svg and 'class="unranked"' not in svg
 
@@ -803,16 +814,46 @@ def test_chart_has_a_fixed_height_and_shows_every_item_without_a_cut_or_a_wait_c
 def test_chart_without_a_cut_or_a_gate_has_neither_mark() -> None:
     column = queues.Column("code", (Counter(macs=3), Counter(macs=1), Counter()), None)
     svg = queues.Chart("now", (column,)).to_svg()
-    assert "<polyline" not in svg and 'class="below">' not in svg and 'class="gate"' not in svg
+    assert "<polyline" not in svg and 'class="below">' not in svg and 'class="gate"' not in svg and 'class="limit"' not in svg
+
+
+def limit_ys(svg: str) -> list[float]:
+    return [float(y) for y in re.findall(r'y1="([\d.]+)"[^>]*class="limit"', svg)]
+
+
+def test_a_doing_column_with_a_limit_draws_one_bar_at_its_level_and_only_there() -> None:
+    chart = queues.Chart("now", (queues.Column("code", (Counter(high=1), Counter(high=2), Counter(high=1)), None, limit=3),))
+    svg   = chart.to_svg()
+    assert limit_ys(svg) == [chart.BASE - 3 * chart.unit - 2.0]
+    assert svg.count('class="limit"') == 1 and f'stroke="{queues.Chart.BACK}" stroke-width="4" pointer-events="none"/>' in svg
+
+
+def test_the_gate_and_limit_bars_take_no_click_from_the_chunks_they_cross() -> None:
+    chart = queues.Chart("now", ())
+    assert chart._bar(10, 20.0, "gate").count('pointer-events="none"') == 2 and chart._gate_line(10, 5.0).count('pointer-events="none"') == 2
+
+
+def test_no_limit_bar_without_a_limit_or_on_an_off_stage() -> None:
+    for column in (queues.Column("code", (Counter(), Counter(high=1), Counter()), None), queues.Column("code", (Counter(), Counter(high=1), Counter()), None, limit=3, active=False)):
+        assert 'class="limit"' not in queues.Chart("now", (column,)).to_svg()
+
+
+def test_the_limit_bar_lies_under_the_items_and_a_full_stack_rests_against_it() -> None:
+    chart = queues.Chart("now", (queues.Column("code", (Counter(), Counter(high=4), Counter()), None, limit=3),))
+    svg   = chart.to_svg()
+    assert svg.index('class="limit"') < svg.index("code doing: high 4")
+    full  = queues.Chart("now", (queues.Column("code", (Counter(), Counter(high=3), Counter()), None, limit=3),)).to_svg()
+    top   = float(re.search(r'y="([\d.]+)"[^>]*><title>code doing: high 3', full).group(1))
+    assert limit_ys(full)[0] + 2 == pytest.approx(top)
 
 
 def test_a_column_with_items_below_the_gate_draws_a_thick_barrier_between_the_held_and_the_let_in() -> None:
     column = queues.Column("code", (Counter(high=2), Counter(), Counter()), "high +", Counter(low=3))
     svg = queues.Chart("now", (column,)).to_svg()
     chart = queues.Chart("now", (column,))
-    lines = re.findall(rf'<line x1="[\d.-]+" y1="([\d.]+)" x2="[\d.]+" y2="[\d.]+" class="gate" {queues.BARRIER}/>', svg)
+    lines = re.findall(rf'<line x1="[\d.-]+" y1="([\d.]+)" x2="[\d.]+" y2="[\d.]+" class="gate" {queues.BARRIER} pointer-events="none"/>', svg)
     assert "stroke-dasharray" not in svg and float(lines[-1]) == pytest.approx(chart.BASE - 3 * chart.unit) and "wait</text>" not in svg
-    assert f'stroke="{queues.Chart.BACK}" stroke-width="4"/>' in svg
+    assert f'stroke="{queues.Chart.BACK}" stroke-width="4" pointer-events="none"/>' in svg
 
 
 def test_a_gate_line_is_drawn_only_over_items_it_holds_back_and_between_the_cut_segment_and_the_slices_when_they_run_off() -> None:
@@ -841,41 +882,40 @@ def test_the_chart_has_no_state_marks_under_its_columns(paths: queues.Paths) -> 
 def test_the_scale_always_runs_0_to_100_with_a_grid_line_every_10() -> None:
     for counts in (Counter(high=12), Counter(top=213)):
         chart = queues.Chart("now", (queues.Column("code", (counts, Counter(), Counter()), None),))
-        svg   = chart.to_svg()
+        svg   = chart.panel()
         assert chart.top == 100 and chart.step == 10 and chart.unit == 4
         assert svg.count('class="axis" text-anchor="end"') == 11 and ">0</text>" in svg and ">100</text>" in svg and ">110</text>" not in svg
         assert svg.count('stroke="#2c2c2e"') == 10
 
 
 def test_a_column_over_100_cuts_the_segment_that_crosses_the_top_and_slices_the_ones_above_it() -> None:
-    column = queues.Column("analyse", (Counter(top=10), Counter(), Counter()), "high +", Counter(medium=100, none=20), (Counter(top=5), Counter(), Counter()))
+    column = queues.Column("analyse", (Counter(top=10), Counter(), Counter()), "high +", Counter(medium=100, none=20))
     chart  = queues.Chart("now", (column,))
-    svg    = chart.to_svg()
-    base, roof = chart.BASE, chart.PLOT - 2 * chart.SLICE
+    svg    = chart.panel()
+    base, roof = chart.BASE, chart.PLOT - chart.SLICE
     drawn  = [(float(y), float(height), fill) for y, height, fill in re.findall(r'<rect x="[\d.]+" y="([\d.]+)" width="14" height="([\d.]+)" rx="1.5" fill="(#[0-9a-f]+|none)"', svg)]
     assert drawn == [
         (base - 80, 79, "none"),
         (base - roof, roof - 80 - 1, "none"),
-        (base - roof - chart.SLICE, chart.SLICE - 1, queues.PRIORITY_COLORS["top"]),
         (base - chart.PLOT, chart.SLICE - 1, queues.PRIORITY_COLORS["top"]),
     ]
-    assert svg.count('fill="url(#hatch)"') == 1 and "(column total 135)" in svg
+    assert 'fill="url(#hatch)"' not in svg and "(column total 130)" in svg
     counts = [(float(y), fill, number) for y, fill, number in re.findall(r'y="([\d.]+)" class="count" fill="(#[0-9a-f]+)"[^>]*>([^<]+)<', svg)]
     assert counts == [
         (base - roof + chart.SLICE / 2 + 3, "#f2f2f7", "100"),
-        (base - roof - chart.SLICE + chart.SLICE / 2 + 3, "#f2f2f7", "5"),
         (base - chart.PLOT + chart.SLICE / 2 + 3, "#f2f2f7", "10"),
     ]
     assert re.findall(r'y1="([\d.]+)"[^>]*class="gate"', svg) == [str(float(base - roof))]
-    assert ".count{font-size:8px;text-anchor:middle}" in svg and 'class="over"' not in svg
-    assert 'class="count"' not in queues.Chart("now", (queues.Column("code", (Counter(low=100), Counter(), Counter()), None),)).to_svg()
+    assert ".count{font-size:8px;text-anchor:middle}" in chart.to_svg() and 'class="over"' not in svg
+    assert 'class="count"' not in queues.Chart("now", (queues.Column("code", (Counter(low=100), Counter(), Counter()), None),)).panel()
 
 
 def test_a_column_stacks_by_priority_first_with_each_prioritys_held_items_just_below_its_moving_ones() -> None:
     column = queues.Column("code", (Counter(immediate=2, high=3), Counter(), Counter()), None, held=(Counter(immediate=1, high=1), Counter(), Counter()))
-    svg    = queues.Chart("now", (column,)).to_svg()
-    bottom_up = re.findall(r"<title>code todo: (\w+) (\d+)( held)?", svg)
-    assert bottom_up == [("high", "1", " held"), ("high", "3", ""), ("immediate", "1", " held"), ("immediate", "2", "")]
+    svg    = queues.Chart("now", (column,)).panel()
+    pattern   = r"<title>code todo: (\w+) (\d+)( held)?"
+    assert re.findall(pattern, svg) == [("high", "3", ""), ("immediate", "2", "")]
+    assert re.findall(pattern, queues.Chart("now", (column,)).panel(lower=True)) == [("high", "1", " held"), ("immediate", "1", " held")]
 
 
 def test_a_segment_below_the_top_is_cut_when_the_slices_above_it_need_its_room() -> None:
@@ -892,25 +932,25 @@ def test_one_item_is_four_pixels_less_the_gap() -> None:
 
 def test_a_bracket_names_each_macro_stage_over_its_stages() -> None:
     columns = tuple(queues.Column(name, (Counter(), Counter(), Counter()), None) for name in queues.STAGES)
-    svg     = queues.Chart("now", columns).to_svg()
+    svg     = queues.Chart("now", columns).panel()
     names   = re.findall(r'class="macro">([^<]+)</text>', svg)
-    assert names == [f"{escape(name)} (0 of 0)" for name in queues.MACRO_STAGES] and len(re.findall(rf'<path d="M[^"]+" fill="none" {queues.BARRIER}/>', svg)) == 4
+    assert names == [escape(name) for name in queues.MACRO_STAGES] and len(re.findall(rf'<path d="M[^"]+" fill="none" {queues.BARRIER}/>', svg)) == 4
     assert 'class="label">closed<' not in svg
-    assert names == ["Understand (0 of 0)", "Design (0 of 0)", "Make (0 of 0)", "Release (0 of 0)"]
-    assert svg.index(">Make (0 of 0)<") < svg.index('class="label">code<')
+    assert names == ["Understand", "Design", "Make", "Release"]
+    assert svg.index(">Make<") < svg.index('class="label">code<')
 
 
-def test_a_macro_stage_label_counts_x_of_y_leaving_only_the_items_below_the_entrance_out_of_x() -> None:
+def test_a_macro_stage_label_is_its_name_alone_with_no_counts() -> None:
     code = queues.Column("code", (Counter(low=2), Counter(top=1), Counter()), "high +", Counter(low=3), (Counter(), Counter(high=1), Counter(none=4)))
     test = queues.Column("test", (Counter(), Counter(), Counter(medium=5)), None)
     side = queues.Column("design", (Counter(low=7), Counter(), Counter()), None)
-    svg  = queues.Chart("now", (side, code, test)).to_svg()
-    assert re.findall(r'class="macro">([^<]+)</text>', svg) == ["Design (7 of 7)", "Make (13 of 16)"]
+    svg  = queues.Chart("now", (side, code, test)).panel()
+    assert re.findall(r'class="macro">([^<]+)</text>', svg) == ["Design", "Make"]
 
 
 def test_a_bracket_is_left_out_when_none_of_its_stages_is_drawn() -> None:
-    svg = queues.Chart("now", (queues.Column("code", (Counter(), Counter(), Counter()), None),)).to_svg()
-    assert re.findall(r'class="macro">([^<]+)</text>', svg) == ["Make (0 of 0)"]
+    svg = queues.Chart("now", (queues.Column("code", (Counter(), Counter(), Counter()), None),)).panel()
+    assert re.findall(r'class="macro">([^<]+)</text>', svg) == ["Make"]
 
 
 def test_priority_none_is_a_grey_bar_like_any_other_and_there_is_no_far_left_column(paths: queues.Paths) -> None:
@@ -927,7 +967,7 @@ def test_build_always_has_three_columns_and_every_column_is_fourteen_wide(paths:
 
 def test_every_column_has_a_small_grey_baseline_mark_even_when_empty() -> None:
     column = queues.Column("code", (Counter(), Counter(), Counter()), None)
-    svg    = queues.Chart("now", (column,)).to_svg()
+    svg    = queues.Chart("now", (column,)).panel()
     assert svg.count('height="2" rx="1" fill="#48484a"') == 3
 
 
@@ -941,7 +981,7 @@ def test_a_columns_blocks_follow_priority_order_highest_on_top() -> None:
 
 def test_every_stage_gap_has_a_thin_grey_divider_and_a_macro_stage_gap_a_thick_one() -> None:
     columns = tuple(queues.Column(name, (Counter(), Counter(), Counter()), None) for name in ("analyse", "review-analysis", "design", "build-test"))
-    svg     = queues.Chart("now", columns).to_svg()
+    svg     = queues.Chart("now", columns).panel()
     assert svg.count('stroke="#3a3a3c" stroke-width="1"') == 2 and len(re.findall(rf'<line [^>]*{queues.BARRIER}', svg)) == 1 and 'x1="13.0"' not in svg
 
 
@@ -955,14 +995,14 @@ def test_the_closed_stage_is_drawn_last_in_release_and_always_empty(paths: queue
     write_item(paths.backlog, "20261211000001", "Switched", "job, switch-over-done")
     write_item(paths.backlog, "20261211000002", "Shut", "job", status="done")
     chart  = queues.Chart.from_queues(load(paths), "now")
-    svg    = chart.to_svg()
+    svg    = chart.panel()
     closed = chart.columns[-1]
     assert [column.name for column in chart.columns[-2:]] == ["switch-over", queues.CLOSED]
     assert closed.total == 0 and len(closed.counts) == 3 and closed.gate is None and closed.entrance_words == []
     assert "<title>closed " not in svg
     assert 'class="label">closed<' in svg
     assert "switch-over done: high 1 " in svg and "Shut" not in svg
-    assert re.findall(r'class="macro">(Release[^<]+)</text>', svg) == ["Release (1 of 1)"]
+    assert re.findall(r'class="macro">(Release[^<]*)</text>', svg) == ["Release"]
     assert queues.MACRO_STARTS == {"analyse", "design", "code", "regression"}
 
 
@@ -1016,6 +1056,7 @@ def test_a_claim_never_moves_the_item_and_a_waiting_one_takes_a_place_in_todo(pa
     assert [item.id for item in loaded.members("build-test", "todo")] == ["000070"] and [item.id for item in loaded.members("build-test", "doing")] == ["000073"]
     assert [loaded.claim_state(loaded._find(ident)) for ident in ("000070", "000071", "000073")] == [queues.CLAIM_GRANTED, queues.CLAIM_WAITING, ""]
     assert loaded.doing("build-test") == 1 and loaded.places_taken("build-test") == 2 and loaded.places_taken("build-test", "20261203000070") == 1
+    # test is a light stage (140814): a waiting claim or a started agent there takes no place
     assert loaded.places_taken("test") == 0 and loaded.places_taken("test", started={"20261203000071"}) == 0
     assert loaded.places_taken("code", started={"x"}) == loaded.doing("code")
 
@@ -1063,11 +1104,6 @@ def test_a_claim_under_the_parents_full_id_counts_for_a_split_child(paths: queue
     assert load(paths).claim_state(load(paths)._find("20261203000074")) == queues.CLAIM_GRANTED
 
 
-def test_start_in_the_test_stage_needs_no_claim(paths: queues.Paths) -> None:
-    write_item(paths.backlog, "20261203000078", "Light", "bug, arch, test-todo")
-    assert load(paths).start("000078").startswith("000078: test-todo → test-doing")
-
-
 @pytest.mark.parametrize("stage", ["build-test", "build-release"])
 def test_start_in_a_heavy_stage_needs_a_granted_claim(paths: queues.Paths, stage: str) -> None:
     write_item(paths.backlog, "20261203000077", "Heavy", f"bug, arch, {stage}-todo")
@@ -1078,6 +1114,11 @@ def test_start_in_a_heavy_stage_needs_a_granted_claim(paths: queues.Paths, stage
         load(paths).start("000077")
     paths.builds.write_text(json.dumps({"claims": [{"item": "000077", "state": "held"}]}), encoding="utf-8")
     assert load(paths).start("000077").startswith(f"000077: {stage}-todo → {stage}-doing")
+
+
+def test_start_in_the_test_stage_needs_no_claim(paths: queues.Paths) -> None:
+    write_item(paths.backlog, "20261203000078", "Light", "bug, arch, test-todo")
+    assert load(paths).start("000078").startswith("000078: test-todo → test-doing")
 
 
 def test_build_release_keeps_a_limit_of_its_own(paths: queues.Paths, tmp_path: Path) -> None:
@@ -1251,7 +1292,7 @@ def test_each_stage_column_has_a_small_muted_entrance_label_in_words_and_its_lim
     ]
     for gate, limit, words in cases:
         column = queues.Column("code", (Counter(), Counter(), Counter()), gate, limit=limit)
-        svg    = queues.Chart("now", (column,)).to_svg()
+        svg    = queues.Chart("now", (column,)).panel()
         assert column.entrance_words == words
         assert re.findall(r'class="entrance"[^>]*>([^<]+)</text>', svg) == [text for text in words if text]
 
@@ -1264,12 +1305,19 @@ def test_the_limit_sits_on_the_same_line_with_or_without_a_threshold() -> None:
     assert limit_y(None) == limit_y("medium +")
 
 
+def test_the_lower_chart_has_no_limit_bar_and_no_entrance_text() -> None:
+    column = queues.Column("code", (Counter(), Counter(high=1), Counter()), "high +", limit=3)
+    chart  = queues.Chart("now", (column,))
+    assert 'class="limit"' in chart.panel() and 'class="entrance"' in chart.panel()
+    assert 'class="limit"' not in chart.panel(lower=True) and 'class="entrance' not in chart.panel(lower=True)
+
+
 def test_the_entrance_label_sits_above_the_plot_and_is_read_from_the_controls(paths: queues.Paths) -> None:
     chart = queues.Chart.from_queues(load(paths), "now")
-    svg   = chart.to_svg()
+    svg   = chart.panel()
     assert len(re.findall(r'class="entrance(?: off)?"', svg)) == sum(1 for column in chart.columns for text in column.entrance_words if text)
     assert all(float(y) < chart.BASE - chart.PLOT for y in re.findall(r'<text x="[\d.]+" y="([\d.]+)" class="entrance(?: off)?"', svg))
-    assert ".entrance{fill:#8e8e93" in svg
+    assert ".entrance{fill:#8e8e93" in chart.to_svg()
 
 
 def test_the_chart_has_no_build_column_since_the_build_words_show_the_builds(paths: queues.Paths) -> None:
@@ -1423,7 +1471,7 @@ def test_migrate_dry_run_maps_every_wave(waves: queues.Paths, fake: Path) -> Non
         "000006: next → review-design-done, needs-human",
         "000007: next → analyse-todo",
         "000008: uber → analyse-todo",
-        "  the human: 000008 is top in uber; it would now start ahead of next items",
+        "  The human: 000008 is top in uber; it would now start ahead of next items",
         "000009: now → code-todo",
         "000011: now → design-todo",
         "closed items keep their wave tags, as history",
@@ -1538,6 +1586,55 @@ def test_112945_a_parent_worked_as_an_item_is_not_a_container(paths: queues.Path
     worked = load(paths)
     assert worked.is_parent(worked._find("000020")) and not worked.is_container(worked._find("000020"))
     assert worked.reloaded().worked == worked.worked
+
+
+@pytest.fixture
+def lookups(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    seen: list[Path] = []
+
+    def microspaces(root: Path) -> dict[str, Path]:
+        seen.append(root)
+        return {"macs": root / "macs"}
+
+    monkeypatch.setattr(queues.queue_retire, "microspaces", microspaces)
+    monkeypatch.setattr("_queue_retire.item_agents", lambda item, root, roles=None: [])
+    return seen
+
+
+def parents_with_repo_tags(paths: queues.Paths) -> None:
+    for parent, kid in (("000020", "000021"), ("000022", "000023"), ("000024", "000025")):
+        write_item(paths.backlog, f"20261203{parent}", "Parent", "bug, macs, code-todo")
+        write_item(paths.backlog, f"20261203{kid}", "Kid", f"bug, macs, parent-{parent}, code-todo")
+
+
+def test_190029_the_microspaces_are_looked_up_once_for_every_parent(paths: queues.Paths, lookups: list[Path]) -> None:
+    parents_with_repo_tags(paths)
+    loaded = load(paths)
+    assert all(loaded.is_container(loaded._find(parent)) for parent in ("000020", "000022", "000024"))
+    assert loaded.microspaces() == {"macs": paths.backlog.parents[1] / "macs"}
+    assert lookups == [paths.backlog.parents[1]]
+
+
+def test_190029_a_reload_keeps_the_lookup_and_a_fresh_load_redoes_it(paths: queues.Paths, lookups: list[Path]) -> None:
+    parents_with_repo_tags(paths)
+    loaded = load(paths)
+    loaded.microspaces()
+    again = loaded.reloaded()
+    again.worked.clear()
+    assert again.is_container(again._find("000022"))
+    assert len(lookups) == 1
+    load(paths).microspaces()
+    assert len(lookups) == 2
+
+
+def test_190029_an_empty_lookup_is_kept_for_the_run(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch) -> None:
+    parents_with_repo_tags(paths)
+    seen: list[Path] = []
+    monkeypatch.setattr(queues.queue_retire, "microspaces", lambda root: seen.append(root) or {})
+    monkeypatch.setattr("_queue_retire.item_agents", lambda item, root, roles=None: [])
+    loaded = load(paths)
+    assert all(loaded.is_container(loaded._find(parent)) for parent in ("000020", "000022", "000024"))
+    assert len(seen) == 1
 
 
 def test_the_show_header_leaves_a_parent_out_of_its_todo_count(paths: queues.Paths) -> None:
@@ -1702,26 +1799,6 @@ def test_split_refuses_bad_repos_and_failures(paths: queues.Paths, fake: Path) -
         load(paths).split("000002", ["macs"])
 
 
-@pytest.mark.parametrize("status", ["done", "dropped"])
-def test_a_closed_item_refuses_split_and_move(paths: queues.Paths, fake: Path, status: str) -> None:
-    write_item(paths.backlog, "20261203000070", "Closed", "bug, macs, miha", status=status)
-    before = {file.name: file.read_text(encoding="utf-8") for file in paths.backlog.glob("*.md")}
-    with pytest.raises(queues.QueueError, match=f"000070 is {status}: reopen it first.*or file a new item"):
-        load(paths).split("000070", ["macs", "miha"])
-    with pytest.raises(queues.QueueError, match=f"000070 is {status}: reopen it first"):
-        load(paths).move("000070", "code-todo")
-    with pytest.raises(queues.QueueError, match="000070 is"):
-        load(paths).start("000070")
-    assert {file.name: file.read_text(encoding="utf-8") for file in paths.backlog.glob("*.md")} == before
-
-
-def test_a_move_to_switch_over_done_still_closes_an_open_item(paths: queues.Paths) -> None:
-    write_item(paths.backlog, "20261203000071", "Open", "bug, macs, install-done")
-    switch(paths, "switch-over", word="advance")
-    load(paths).move("000071", "switch-over-done", "closing it", True)
-    assert load(paths)._find("000071").status == "done"
-
-
 def test_the_parent_closes_with_its_last_child(paths: queues.Paths, fake: Path) -> None:
     write_item(paths.backlog, "20261203000020", "Parent", "bug, macs, miha")
     write_item(paths.backlog, "20261203000021", "Kid A", "bug, macs, parent-000020, switch-over-done")
@@ -1844,8 +1921,8 @@ def test_items_below_analyses_gate_are_stacked_under_its_gate_line(paths: queues
 
 def test_the_left_scale_sits_just_left_of_analyse_with_no_divider_there() -> None:
     chart  = queues.Chart("now", (queues.Column("analyse", (Counter(low=3), Counter(), Counter()), None), queues.Column("code", (Counter(low=1), Counter(), Counter()), None)))
-    placed = chart._placed()
-    svg    = chart.to_svg()
+    placed = chart._placed(chart.columns)
+    svg    = chart.panel()
     assert placed[0][2] == chart.left + chart.GAP and chart.left == chart.EDGE + chart.label_width + 6
     assert f'x1="{chart.left}" y1="{chart.BASE - chart.PLOT}" x2="{chart.left}" y2="{chart.BASE}"' in svg and f'x1="{placed[0][2] - 11}" y1="{chart.BASE - chart.PLOT}"' not in svg
     assert f'x1="{placed[1][2] - 11}" y1="{chart.BASE - chart.PLOT}"' in svg
@@ -1985,26 +2062,37 @@ def test_the_pick_order_is_priority_then_older_whatever_the_stage(paths: queues.
     assert picked == ["000050", "000051", "000052", "000053"]
 
 
-def test_a_small_item_goes_before_a_full_one_of_the_same_priority(paths: queues.Paths) -> None:
+def test_a_small_item_goes_before_a_full_one_in_a_priority_but_after_a_higher_priority(paths: queues.Paths) -> None:
     write_item(paths.backlog, "20261203000060", "Full old", "imp, arch, code-todo", priority="high")
-    write_item(paths.backlog, "20261203000061", "Small new", "imp, arch, code-todo, small", priority="high")
-    assert [item.id for item in load(paths).members("code", "todo") if item.id in set(["000061", "000060"])] == ["000061", "000060"]
+    write_item(paths.backlog, "20261203000061", "Small new", "imp, arch, small, code-todo", priority="high")
+    write_item(paths.backlog, "20261203000062", "Top full", "imp, arch, code-todo", priority="top")
+    write_item(paths.backlog, "20261203000063", "Medium small", "imp, arch, small, code-todo", priority="medium")
+    ours   = {"000060", "000061", "000062", "000063"}
+    picked = [item.id for item in sorted(load(paths).items, key=queues.sort_key) if item.id in ours]
+    assert picked == ["000062", "000061", "000060", "000063"]
 
 
-def test_a_full_item_of_a_higher_priority_still_goes_before_a_small_one(paths: queues.Paths) -> None:
-    write_item(paths.backlog, "20261203000062", "Small", "imp, arch, code-todo, small", priority="medium")
-    write_item(paths.backlog, "20261203000063", "Full", "imp, arch, code-todo", priority="high")
-    assert [item.id for item in load(paths).members("code", "todo") if item.id in set(["000063", "000062"])] == ["000063", "000062"]
+def test_a_full_item_waiting_over_a_day_goes_ahead_of_small_ones(paths: queues.Paths) -> None:
+    write_item(paths.backlog, "20261203000070", "Full old", "imp, arch, code-todo", priority="high")
+    write_item(paths.backlog, "20261203000071", "Small", "imp, arch, small, code-todo", priority="high")
+    assert [item.id for item in load(paths).members("code", "todo") if item.id in {"000070", "000071"}] == ["000071", "000070"]
+    old = (queues.datetime.now().astimezone() - queues.STARVED_AFTER - queues.timedelta(minutes=1)).isoformat(timespec="seconds")
+    queues.Moves(paths.moves).append(queues.Move(old, "20261203000070", "design-done", "code-todo", "x"))
+    assert [item.id for item in load(paths).members("code", "todo") if item.id in {"000070", "000071"}] == ["000070", "000071"]
+    recent = queues.datetime.now().astimezone().isoformat(timespec="seconds")
+    queues.Moves(paths.moves).append(queues.Move(recent, "20261203000070", "code-doing", "code-todo", "x"))
+    assert [item.id for item in load(paths).members("code", "todo") if item.id in {"000070", "000071"}] == ["000071", "000070"]
 
 
-def test_a_full_item_waiting_over_a_day_goes_before_small_ones_and_a_recent_one_does_not(paths: queues.Paths) -> None:
-    write_item(paths.backlog, "20261203000066", "Full stale", "imp, arch, code-todo", priority="high")
-    write_item(paths.backlog, "20261203000065", "Small", "imp, arch, code-todo, small", priority="high")
-    write_item(paths.backlog, "20261203000064", "Full fresh", "imp, arch, code-todo", priority="high")
-    moves = queues.Moves(paths.moves)
-    moves.append(queues.Move("2026-01-01T10:00:00+08:00", "20261203000066", "", "code-todo", "x"))
-    moves.append(queues.Move(datetime.now().astimezone().isoformat(), "20261203000064", "", "code-todo", "x"))
-    assert [item.id for item in load(paths).members("code", "todo") if item.id in set(["000066", "000065", "000064"])] == ["000066", "000065", "000064"]
+def test_a_full_item_with_no_logged_arrival_starves_by_its_files_age(paths: queues.Paths) -> None:
+    write_item(paths.backlog, "20261203000080", "Full old", "imp, arch, code-todo", priority="high")
+    write_item(paths.backlog, "20261203000081", "Small", "imp, arch, small, code-todo", priority="high")
+    ours = lambda: [item.id for item in load(paths).members("code", "todo") if item.id in {"000080", "000081"}]
+    assert ours() == ["000081", "000080"]
+    path = next(paths.backlog.glob("20261203000080-*.md"))
+    old  = (queues.datetime.now() - queues.STARVED_AFTER - queues.timedelta(minutes=1)).timestamp()
+    os.utime(path, (old, old))
+    assert ours() == ["000080", "000081"]
 
 
 def test_a_threshold_file_saying_closed_is_read_as_ubermax_and_shown_as_closed(tmp_path: Path) -> None:
@@ -2051,7 +2139,7 @@ def real(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPat
 @pytest.fixture
 def mail(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str]]:
     sent: list[tuple[str, str, str]] = []
-    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, low=False: sent.append((address, subject, body)) or True)
+    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, low=False, **kwargs: sent.append((address, subject, body)) or True)
     return sent
 
 
@@ -2150,7 +2238,7 @@ def test_the_sweep_advances_each_unheld_done_one_hop_and_leaves_the_rest(paths: 
     switch(paths, *queues.STAGES, word="advance")
     assert run(paths, "sweep") == 0
     assert "review-analysis-todo" in tags_of(paths, "000040") and "code-done" in tags_of(paths, "000041")
-    assert "code-todo" in tags_of(paths, "000042") and load(paths)._find("000043").status == "done"
+    assert "code-todo" in tags_of(paths, "000042") and "switch-over-done" not in tags_of(paths, "000043")
     assert "regression-todo" in tags_of(paths, "000044") and "design-done" in tags_of(paths, "000045")
     assert [(move.item, move.by) for move in queues.Moves(paths.moves).read() if move.target == "review-analysis-todo"] == [("20261203000040", "advance")]
 
@@ -2223,11 +2311,11 @@ def test_a_finish_that_frees_a_slot_sends_the_held_notice(paths: queues.Paths, r
 
 def test_a_failed_mail_leaves_the_move_done_and_the_notice_owed(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     sent: list[str] = []
-    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body: False)
+    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, **kwargs: False)
     switch(paths, "code")
     assert "mail to arch/coord-code failed; the notice is still owed" in capsys.readouterr().out
     assert len(queues.Notices(paths.out / "notices.jsonl").owed()) == 2
-    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body: sent.append(subject) or True)
+    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, **kwargs: sent.append(subject) or True)
     run(paths, "sweep")
     run(paths, "sweep")
     assert sorted(sent) == ["000002 code: ready", "000003 code: ready"] and queues.Notices(paths.out / "notices.jsonl").owed() == []
@@ -2247,7 +2335,7 @@ def test_a_notice_another_process_sent_meanwhile_is_not_sent_again(paths: queues
     assert load(paths)._deliver(notices, owed) == "" and mail == []
 
 
-def test_the_recipient_map_names_a_coordinator_for_every_stage_and_never_lead_arch_or_felix() -> None:
+def test_the_recipient_map_names_a_coordinator_for_every_stage_and_never_a_lead_or_felix() -> None:
     assert set(queues.RECIPIENTS) == set(queues.STAGES)
     for address in queues.RECIPIENTS.values():
         assert address.startswith("arch/") and not any(lead in address for lead in queues.LEADS) and "leadarch" not in address and "felix" not in address.lower()
@@ -2255,7 +2343,7 @@ def test_the_recipient_map_names_a_coordinator_for_every_stage_and_never_lead_ar
 
 def test_send_back_names_an_earlier_stage_for_each_stage_it_lists() -> None:
     assert all(queues.STAGES.index(back) < queues.STAGES.index(stage) for stage, back in queues.SEND_BACK.items())
-    assert queues.SEND_BACK["review-test"] == "build-test" and queues.SEND_BACK["publish"] == "build-release"
+    assert queues.SEND_BACK["review-test"] == "test" and queues.SEND_BACK["publish"] == "build-release"
     assert queues.REVIEWED["review-test"] == "test" and queues.REVIEWED["review-code"] == "code" and all(stage.startswith("review-") for stage in queues.REVIEWED)
 
 
@@ -2619,6 +2707,14 @@ def test_a_reviewer_that_sent_back_may_review_again_and_a_second_engineer_is_a_d
     assert load(paths).doers(next(each for each in load(paths).items if each.id == "000082"), "review-code") == {"eng-1", "eng-2"}
 
 
+def test_review_test_checks_the_tester_not_the_build_engineer_125911(paths: queues.Paths, real: None) -> None:
+    write_item(paths.backlog, "20261203000095", "Tested", "imp, arch, review-test-todo", priority="medium")
+    logged(paths, "20261203000095", "test-todo", "test-doing", "tester-1")
+    logged(paths, "20261203000095", "build-test-todo", "build-test-doing", "builder-1")
+    item = next(each for each in load(paths).items if each.id == "000095")
+    assert load(paths).doers(item, "review-test") == {"tester-1"}
+
+
 def test_a_sent_back_item_can_be_reviewed_again_by_its_reviewer_and_started_by_hand_175833(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
     write_item(paths.backlog, "20261203000090", "Resent", "imp, arch, review-code-todo", priority="medium")
     stamp = "2026-12-14-010000+0800-"
@@ -2654,14 +2750,6 @@ def test_an_unstamped_caller_is_not_checked(paths: queues.Paths, real: None, mon
     logged(paths, "20261203000086", "code-todo", "code-doing", "eng-1")
     monkeypatch.setenv("MICA_AGENT", "eng-1")
     assert load(paths).start("000086").startswith("000086: review-code-todo → review-code-doing")
-
-
-def test_review_test_checks_the_tester_not_the_build_engineer_125911(paths: queues.Paths, real: None) -> None:
-    write_item(paths.backlog, "20261203000095", "Tested", "imp, arch, review-test-todo", priority="medium")
-    logged(paths, "20261203000095", "test-todo", "test-doing", "tester-1")
-    logged(paths, "20261203000095", "build-test-todo", "build-test-doing", "builder-1")
-    item = next(each for each in load(paths).items if each.id == "000095")
-    assert load(paths).doers(item, "review-test") == {"tester-1"}
 
 
 def test_force_lets_the_doer_start_the_review(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2797,31 +2885,40 @@ def flags(mail: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
     return [each for each in mail if "has no bli- name" in each[1]]
 
 
-def test_the_sweep_flags_a_numbered_role_agent_once(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
+def test_the_stalls_loop_flags_a_numbered_role_agent_once(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
     flag_move(paths, "20261203000001", "2026-12-09-100000+1100-engineer-7")
-    assert run(paths, "sweep") == 0
+    assert run(paths, "stalls") == 0
     assert [(each[0], each[1]) for each in flags(mail)] == [("arch/coord-code", "000001 agent engineer-7 has no bli- name")]
-    assert run(paths, "sweep") == 0
+    assert run(paths, "stalls") == 0
     assert len(flags(mail)) == 1
 
 
-def test_the_sweep_does_not_flag_bli_standing_or_other_names(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
+def test_the_stalls_loop_does_not_flag_bli_standing_or_other_names(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
     for who in ("2026-12-09-100000+1100-bli-094735-engineer", "2026-12-09-100000+1100-engineer", "2026-12-09-100000+1100-coord-code", "2026-12-09-100000+1100-bli-1-engineer-7"):
         flag_move(paths, "20261203000001", who)
     flag_move(paths, "20261203000001", "2026-12-09-100000+1100-engineer-8", by="move")
     flag_move(paths, "20261203000007", "2026-12-09-100000+1100-engineer-9")
-    assert run(paths, "sweep") == 0
+    assert run(paths, "stalls") == 0
     assert flags(mail) == []
+
+
+def test_the_sweep_sends_no_mail_and_draws_nothing(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch) -> None:
+    flag_move(paths, "20261203000001", "2026-12-09-100000+1100-engineer-7")
+    drawn: list[int] = []
+    monkeypatch.setattr(queues.Queues, "draw", lambda self, heat: drawn.append(1) or "")
+    assert run(paths, "sweep") == 0
+    assert flags(mail) == [] and drawn == []
+    assert not (paths.out / queues.FLAGS_FILE).exists()
 
 
 def test_a_failed_flag_mail_is_tried_again(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
     flag_move(paths, "20261203000001", "2026-12-09-100000+1100-engineer-7")
-    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, low=False: False)
-    run(paths, "sweep")
+    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, low=False, **kwargs: False)
+    run(paths, "stalls")
     assert not (paths.out / queues.FLAGS_FILE).exists()
     sent: list[str] = []
-    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, low=False: sent.append(subject) or True)
-    run(paths, "sweep")
+    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, low=False, **kwargs: sent.append(subject) or True)
+    run(paths, "stalls")
     assert "000001 agent engineer-7 has no bli- name" in sent
 
 
@@ -2885,9 +2982,9 @@ def test_nothing_starts_or_is_reached_at_an_off_stage(paths: queues.Paths, real:
 
 def test_a_send_back_walks_past_an_off_stage_and_is_refused_where_nothing_is_further_back(paths: queues.Paths, real: None) -> None:
     write_item(paths.backlog, "20261203000030", "Reviewing", "imp, review-test-doing")
-    switched_off(paths, "build-test")
+    switched_off(paths, "test")
     assert load(paths).send_back("000030").splitlines()[0] == "000030: review-test-doing → code-todo"
-    assert "passed through build-test (off)" in plan_text(paths, "000030")
+    assert "passed through test (off)" in plan_text(paths, "000030")
     write_item(paths.backlog, "20261203000031", "Second", "imp, review-code-doing")
     switched_off(paths, "code")
     with pytest.raises(queues.QueueError, match="code is off and has nothing further back"):
@@ -2895,7 +2992,8 @@ def test_a_send_back_walks_past_an_off_stage_and_is_refused_where_nothing_is_fur
     assert "review-code-doing" in tags_of(paths, "000031")
 
 
-def test_human_review_ships_off_with_a_section_or_without_031430(paths: queues.Paths) -> None:
+def test_human_review_reads_as_off_with_no_controls_file_or_a_dropped_section_031430(paths: queues.Paths) -> None:
+    paths.controls.unlink()
     assert not load(paths).controls.queues["human-review"].active
     paths.controls.write_text('[code]\nopen-for = "none"\n', encoding="utf-8")
     assert not load(paths).controls.queues["human-review"].active
@@ -3018,7 +3116,7 @@ def test_an_off_stage_is_dimmed_on_the_chart_and_marked_on_the_board_and_the_sna
     assert all(stage.active for stage in queues.Snapshot.from_json(old).stages)
     html = queues.Board.from_snapshot(snap).to_html()
     assert '<p class="note">off · ' in html and html.count('<p class="note">off · ') == 2
-    svg = queues.Chart.from_snapshot(snap).to_svg()
+    svg = queues.Chart.from_snapshot(snap).panel()
     assert 'class="label off">build<' in svg and 'class="label off">test<' in svg and 'class="entrance off">off<' in svg and svg.count('class="label off"') == 4
 
 
@@ -3036,7 +3134,6 @@ def test_advance_from_a_review_stage_goes_on_to_the_next_stage(paths: queues.Pat
 def test_a_parent_with_unfiled_repos_stays_at_its_stage_when_a_child_finishes(paths: queues.Paths, fake: Path) -> None:
     write_item(paths.backlog, "20261203000020", "Parent", "enh, scki, macs, isos, code-doing")
     write_item(paths.backlog, "20261203000021", "Kid", "enh, scki, parent-000020, code-doing")
-    switch(paths, "switch-over", word="advance")
     out = load(paths).move("000021", "switch-over-done", "012720: a hand move past install needs force", True)
     assert "000020" not in out
     assert "20261203000020 --set" not in calls(fake)
@@ -3144,23 +3241,20 @@ def test_passing_switch_over_closes_the_item_at_once_with_no_wait_for_felix(path
     assert queues.Moves(paths.moves).read()[-1].target == "closed"
 
 
-def test_with_advance_off_an_item_waits_at_switch_over_done_114630(paths: queues.Paths) -> None:
-    write_item(paths.backlog, "20261203000092", "Waits", "job, arch, switch-over-doing")
-    assert load(paths).finish("000092").endswith("switch-over-done")
-    assert "switch-over-done" in tags_of(paths, "000092") and load(paths)._find("000092").status != "done"
-    assert run(paths, "sweep") == 0 and "switch-over-done" in tags_of(paths, "000092")
-    assert load(paths).close("000092") == "000092: closed"
-
-
-def test_turning_advance_on_closes_the_waiting_items_but_not_held_ones_or_parents_114630(paths: queues.Paths) -> None:
-    write_item(paths.backlog, "20261203000093", "Waits", "job, arch, switch-over-done")
-    write_item(paths.backlog, "20261203000094", "Held", "job, arch, switch-over-done, needs-human")
-    write_item(paths.backlog, "20261203000095", "Parent", "job, arch, switch-over-done")
-    write_item(paths.backlog, "20261203000096", "Child", "job, arch, parent-000095, code-todo")
-    switch(paths, "switch-over", word="advance")
-    assert run(paths, "sweep") == 0
-    assert load(paths)._find("000093").status == "done" and load(paths)._find("000094").is_open and load(paths)._find("000095").is_open
-    assert [move.by for move in queues.Moves(paths.moves).read() if move.item == "20261203000093"] == ["advance"]
+def test_with_advance_off_an_item_passing_switch_over_waits_and_turning_it_on_closes_it(paths: queues.Paths, real: None) -> None:
+    # 114629: advance on switch-over decides whether a live item closes
+    write_item(paths.backlog, "20261203000091", "Live", "job, arch, switch-over-doing")
+    write_item(paths.backlog, "20261203000092", "Held", "job, arch, switch-over-done, needs-human")
+    write_item(paths.backlog, "20261203000093", "Parent", "job, arch, switch-over-done")
+    write_item(paths.backlog, "20261203000094", "Child", "job, arch, code-todo, parent-000093")
+    switch(paths, "switch-over", word="active")
+    out = load(paths).finish("000091")
+    assert "switch-over-done" in tags_of(paths, "000091") and "closed" not in out
+    assert run(paths, "advance", "switch-over", "on") == 0
+    assert "switch-over-done" not in tags_of(paths, "000091") and "switch-over-done" in tags_of(paths, "000092")
+    assert "switch-over-done" in tags_of(paths, "000093")
+    assert load(paths)._find("000091").status == "done"
+    assert [move.by for move in queues.Moves(paths.moves).read() if move.target == "closed"] == ["advance"]
 
 
 @pytest.fixture
@@ -3271,6 +3365,12 @@ def test_a_run_the_sandbox_stopped_writes_no_stamp(paths: queues.Paths, fake: Pa
     monkeypatch.setattr(queues.queue_retire, "retire_item", lambda *args, **kwargs: ["left to the sweep: bli-000001-analyst (a sandboxed run can't archive)"])
     assert "left to the sweep" in load(paths).retire_sweep()
     assert not (paths.out / queues.RETIRE_FILE).exists()
+
+
+def test_the_sandboxed_sweep_archives_nobody_and_leaves_the_retire_throttle_alone(paths: queues.Paths, real: None, retired: list) -> None:
+    # 123311: the sweep's stamp used to throttle the host's retire for ten minutes while archiving nothing
+    assert run(paths, "sweep") == 0
+    assert retired == [] and not (paths.out / queues.RETIRE_FILE).exists()
 
 
 def test_a_stage_missing_from_the_stages_is_a_line_and_the_move_stands(paths: queues.Paths, fake: Path, retired: list) -> None:
@@ -3538,7 +3638,7 @@ def test_a_lock_writes_its_holder_and_a_failed_wait_logs_it(tmp_path: Path, monk
 
 
 def test_a_lock_with_no_name_is_named_by_the_command_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", ["queues.py", "start", "061451", "x"])
+    monkeypatch.setattr(sys, "argv", ["_queues.py", "start", "061451", "x"])
     with queues.Lock(tmp_path / "queues.lock") as lock:
         assert lock.holder.endswith("by=start 061451")
 
@@ -3710,12 +3810,6 @@ def test_a_hand_start_resets_tries_and_switching_fill_keeps_them(paths: queues.P
     state = queue_fill.State.from_path(paths.out / queue_fill.STATE_FILE)
     assert queue_fill.Fill(fresh).record(state, fresh, next(each for each in fresh.items if each.id == "000070"), "code").tries == 0
 
-def test_misk_s_copy_never_draws_or_sweeps(monkeypatch: pytest.MonkeyPatch) -> None:
-    # 052127: the installed copy has no product-backlog beside it, so DRAWS is false and `sweep` is refused
-    monkeypatch.undo()
-    assert queues.DRAWS is False and not (Path(queues.__file__).resolve().parent / "product-backlog").exists()
-
-
 def test_a_copy_beside_no_backlog_moves_items_but_draws_and_sweeps_nothing(paths: queues.Paths, fake: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(queues, "DRAWS", False)
     monkeypatch.setattr(queues, "DRAW_AFTER_MOVE", True)
@@ -3854,179 +3948,12 @@ def test_pause_tags_lists_and_clears(paths: queues.Paths, fake: Path, capsys: py
     assert run(paths, "pause") == 0 and "Delta" in capsys.readouterr().out
 
 
-# 060245: who is told, and told again when room opens
-def told_then_crowded_out(paths: queues.Paths, mail: list[tuple[str, str, str]]) -> queues.Notices:
-    run(paths, "limits", "on")
-    switch(paths, "code")
-    run(paths, "sweep")
-    assert {subject for _, subject, _ in mail} >= {"000002 code: ready", "000003 code: ready"}
-    mail.clear()
-    run(paths, "limit", "code", "1")
-    run(paths, "sweep")
-    return queues.Notices(paths.out / "notices.jsonl")
-
-
-def sent_of(notices: queues.Notices, item: str) -> list[str | None]:
-    return [notice.sent for notice in notices.read().values() if notice.item.endswith(item)]
-
-
-def test_a_macs_item_in_code_is_told_to_coord_macs_with_pull_on_and_off(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
-    switch(paths, "code")
-    assert ("arch/coord-macs", "000002 code: ready") in [(address, subject) for address, subject, _ in mail]
-    assert "brief its agent" in next(body for address, _, body in mail if address == "arch/coord-macs")
-    mail.clear()
-    switch(paths, "code", word="pull")
-    run(paths, "sweep")
-    assert not any(address == "macs/lead-eng" for address, _, _ in mail)
-
-
-def test_an_item_in_macs_and_another_repo_keeps_the_code_coordinator(paths: queues.Paths) -> None:
-    write_item(paths.backlog, "20261203000090", "Both", "imp, arch, macs, code-todo")
-    write_item(paths.backlog, "20261203000091", "Macs", "imp, macs, review-code-todo")
-    loaded = load(paths)
-    both, macs = (next(item for item in loaded.items if item.id == ident) for ident in ("000090", "000091"))
-    assert loaded.coordinator(both, "code") == "arch/coord-code"
-    assert loaded.coordinator(macs, "code") == loaded.coordinator(macs, "review-code") == "arch/coord-macs"
-    assert loaded.coordinator(macs, "publish") == "arch/coord-release"
-
-
-def test_a_macs_item_in_doing_goes_to_coord_macs(paths: queues.Paths) -> None:
-    write_item(paths.backlog, "20261203000092", "Worked", "imp, macs, code-doing")
-    loaded = load(paths)
-    item   = next(each for each in loaded.items if each.id == "000092")
-    assert loaded.coordinator(item, "code") == "arch/coord-macs"
-
-
-def test_a_limit_raise_tells_a_crowded_out_item_again(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch) -> None:
-    notices = told_then_crowded_out(paths, mail)
-    assert sent_of(notices, "000002") == [queues.LAPSED] and mail == []
-    monkeypatch.setattr(queues, "RENEW_QUIET", timedelta(0))
-    run(paths, "limit", "code", "none")
-    run(paths, "sweep")
-    run(paths, "sweep")
-    assert ("arch/coord-macs", "000002 code: ready again") in [(address, subject) for address, subject, _ in mail]
-    body = next(body for address, subject, body in mail if subject == "000002 code: ready again")
-    assert "if an agent already has it" in body and "the human pushed" not in body
-
-
-def test_inside_the_quiet_time_nothing_is_written_and_after_it_the_mail_goes(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch) -> None:
-    notices = told_then_crowded_out(paths, mail)
-    run(paths, "limit", "code", "none")
-    run(paths, "sweep")
-    assert mail == [] and sent_of(notices, "000002") == [queues.LAPSED]
-    monkeypatch.setattr(queues, "RENEW_QUIET", timedelta(0))
-    run(paths, "sweep")
-    run(paths, "sweep")
-    assert "000002 code: ready again" in [subject for _, subject, _ in mail]
-
-
-def test_a_failed_first_mail_then_crowded_out_is_told_with_the_plain_words(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch) -> None:
-    run(paths, "limits", "on")
-    run(paths, "limit", "code", "1")
-    switch(paths, "code")
-    assert mail == []
-    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, low=False: False)
-    run(paths, "limit", "code", "none")
-    run(paths, "limit", "code", "1")
-    run(paths, "sweep")
-    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, low=False: mail.append((address, subject, body)) or True)
-    run(paths, "limit", "code", "none")
-    run(paths, "sweep")
-    run(paths, "sweep")
-    assert "000002 code: ready" in [subject for _, subject, _ in mail] and not any("again" in subject for _, subject, _ in mail)
-
-
-def test_a_voided_todo_record_whose_item_may_start_is_told_with_the_plain_words(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
-    switch(paths, "code")
-    mail.clear()
-    notices = queues.Notices(paths.out / "notices.jsonl")
-    for notice in notices.read().values():
-        notices.write(dataclasses.replace(notice, sent=queues.VOID, told=None))
-    run(paths, "sweep")
-    run(paths, "sweep")
-    assert "000002 code: ready" in [subject for _, subject, _ in mail]
-
-
-def test_a_voided_publish_done_record_is_never_owed_again(paths: queues.Paths) -> None:
-    notices = queues.Notices(paths.out / "notices.jsonl")
-    notice  = queues.Notice("20261203000007", "publish-done", "", queues.VOID, "arch/coord-release")
-    notices.write(notice)
-    load(paths)._owe()
-    assert notices.read()[notice.key].sent == queues.VOID
-
-
-def test_after_a_push_a_first_notice_says_so_and_a_renewal_does_not(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
-    stamp   = "2026-12-17T10:00:00+08:00"
-    paths.out.mkdir(parents=True, exist_ok=True)
-    paths.moves.write_text(queues.Move(stamp, "20261203000002", "code-todo", "code-todo", "x", queues.BY_PUSH).to_json() + "\n", encoding="utf-8")
-    notices = queues.Notices(paths.out / "notices.jsonl")
-    first   = queues.Notice("20261203000002", "code-todo", stamp, None, "arch/coord-macs")
-    notices.write(first)
-    load(paths)._deliver(notices, first)
-    assert mail[-1][1] == "000002 code: ready (the human pushed it)"
-    again = dataclasses.replace(first, sent=None, told=stamp)
-    notices.write(again)
-    load(paths)._deliver(notices, again)
-    assert mail[-1][1] == "000002 code: ready again" and "pushed" not in mail[-1][2]
-
-
-def test_a_record_without_told_lapses_and_renews(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    sent    = "2026-12-17T10:00:00+08:00"
-    notices = queues.Notices(paths.out / "notices.jsonl")
-    old     = queues.Notice("20261203000002", "code-todo", "", sent, "arch/coord-macs")
-    notices.write(old)
-    run(paths, "limits", "on")
-    run(paths, "limit", "code", "0")
-    switch(paths, "code")
-    load(paths)._owe()
-    assert notices.read()[old.key] == dataclasses.replace(old, sent=queues.LAPSED, told=sent)
-    monkeypatch.setattr(queues, "RENEW_QUIET", timedelta(0))
-    run(paths, "limit", "code", "none")
-    load(paths)._owe()
-    renewed = notices.read()[old.key]
-    assert renewed.sent not in (None, queues.LAPSED, queues.VOID) and renewed.sent != sent and renewed.told == renewed.sent
-
-
-def test_a_new_arrival_gets_a_fresh_notice_not_a_renewal(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
-    sent    = "2026-12-17T10:00:00+08:00"
-    notices = queues.Notices(paths.out / "notices.jsonl")
-    old     = queues.Notice("20261203000002", "code-todo", "", sent, "arch/coord-macs")
-    notices.write(old)
-    arrival = "2026-12-17T11:00:00+08:00"
-    paths.moves.write_text(queues.Move(arrival, "20261203000002", "review-code-todo", "code-todo", "x", queues.BY_MOVE).to_json() + "\n", encoding="utf-8")
-    switch(paths, "code")
-    load(paths)._owe()
-    assert notices.read()[old.key].sent == sent
-    assert "000002 code: ready" in [subject for _, subject, _ in mail]
-    assert not [subject for _, subject, _ in mail if "again" in subject]
-
-
-def test_a_freed_place_tells_a_crowded_out_item_again(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch) -> None:
-    notices = told_then_crowded_out(paths, mail)
-    assert sent_of(notices, "000002") == [queues.LAPSED]
-    monkeypatch.setattr(queues, "RENEW_QUIET", timedelta(0))
-    load(paths).finish("000001")
-    run(paths, "sweep")
-    run(paths, "sweep")
-    assert ("arch/coord-code", "000003 code: ready again") in [(address, subject) for address, subject, _ in mail]
-
-
-def test_a_macs_items_no_bli_name_flag_goes_to_coord_macs(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
-    write_item(paths.backlog, "20261203000093", "Macs worked", "imp, macs, code-doing")
-    flag_move(paths, "20261203000093", "2026-12-09-100000+1100-engineer-7")
-    assert run(paths, "sweep") == 0
-    assert [(each[0], each[1]) for each in flags(mail)] == [("arch/coord-macs", "000093 agent engineer-7 has no bli- name")]
-
-
-def test_a_voided_first_notice_after_a_push_still_says_so_when_it_is_sent_again(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
-    stamp   = "2026-12-17T10:00:00+08:00"
-    paths.out.mkdir(parents=True, exist_ok=True)
-    paths.moves.write_text(queues.Move(stamp, "20261203000002", "code-todo", "code-todo", "x", queues.BY_PUSH).to_json() + "\n", encoding="utf-8")
-    notices = queues.Notices(paths.out / "notices.jsonl")
-    voided  = queues.Notice("20261203000002", "code-todo", stamp, queues.VOID, "arch/coord-macs")
-    notices.write(voided)
-    switch(paths, "code")
-    assert "000002 code: ready (the human pushed it)" in [subject for _, subject, _ in mail]
+def test_the_chart_is_two_charts_active_items_above_and_held_items_below() -> None:
+    column = queues.Column("code", (Counter(top=2), Counter(), Counter()), None, held=(Counter(low=3), Counter(), Counter()), items={(0, "", "top"): ("000001 one",), (0, "held", "low"): ("000002 two",)})
+    chart  = queues.Chart("now", (column,))
+    above, below = chart.to_svg().split(f'<g transform="translate(0,{chart.HEIGHT})">')
+    assert "code todo: top 2 " in above and "code todo: low 3 held" not in above and "pop-code-todo-low-held" not in above
+    assert "code todo: low 3 held" in below and "code todo: top 2 " not in below and "pop-code-todo-low-held" in below and "paused and waiting" in below
 
 
 @pytest.mark.parametrize("force", [False, True])
@@ -4132,99 +4059,293 @@ def test_closing_an_item_passes_a_closed_stage_145821(paths: queues.Paths) -> No
     assert "review-test-done → switch-over-done" in load(paths).move("000010", "switch-over-done")
 
 
-@pytest.mark.parametrize("stage", ["review-design", "code"])
-def test_pausing_an_item_in_a_doing_moves_it_to_the_same_stages_to_do_in_one_step_053123(paths: queues.Paths, real: None, stage: str) -> None:
-    write_item(paths.backlog, "20261203000050", "Working", f"imp, arch, {stage}-doing")
-    before = len(load(paths).moves.of("20261203000050"))
-    answer = load(paths).pause("000050", False)
-    assert answer == f"000050: paused\n000050: {stage}-doing → {stage}-todo"
-    assert set(tags_of(paths, "000050")) >= {"pause", f"{stage}-todo"} and f"{stage}-doing" not in tags_of(paths, "000050")
-    [move] = load(paths).moves.of("20261203000050")[before:]
-    assert (move.source, move.target, move.by, move.reason) == (f"{stage}-doing", f"{stage}-todo", queues.BY_MOVE, "paused in doing")
-
-
-def test_a_pause_in_a_to_do_or_a_clear_moves_nothing_and_a_second_pause_still_moves_a_doing_one_053123(paths: queues.Paths, real: None) -> None:
-    write_item(paths.backlog, "20261203000051", "Waiting", "imp, arch, code-todo")
-    write_item(paths.backlog, "20261203000052", "Working", "imp, arch, code-doing, pause")
-    assert load(paths).pause("000051", False) == "000051: paused"
-    assert load(paths).pause("000051", True) == "000051: unpaused"
-    assert "code-todo" in tags_of(paths, "000051")
-    assert load(paths).pause("000052", False) == "000052: already paused\n000052: code-doing → code-todo"
-
-
-def test_the_freed_place_goes_to_the_next_item_never_the_paused_one_053123(paths: queues.Paths, real: None) -> None:
-    write_item(paths.backlog, "20261203000053", "Working", "imp, arch, code-doing")
-    write_item(paths.backlog, "20261203000054", "Next", "imp, arch, code-todo", priority="low")
+# 060245: who is told, and told again when room opens
+def told_then_crowded_out(paths: queues.Paths, mail: list[tuple[str, str, str]]) -> queues.Notices:
     run(paths, "limits", "on")
-    run(paths, "limit", "code", "2")
-    assert load(paths).startable("code") == []
-    load(paths).pause("000053", False)
-    ready = [item.id for item in load(paths).startable("code")]
-    assert ready and "000053" not in ready and load(paths).doing("code") == 1
+    switch(paths, "code")
+    run(paths, "sweep")
+    assert {subject for _, subject, _ in mail} >= {"000002 code: ready", "000003 code: ready"}
+    mail.clear()
+    run(paths, "limit", "code", "1")
+    run(paths, "sweep")
+    return queues.Notices(paths.out / "notices.jsonl")
 
 
-def test_a_paused_item_is_refused_a_doing_unless_forced_053123(paths: queues.Paths, real: None) -> None:
-    write_item(paths.backlog, "20261203000055", "Resting", "imp, arch, code-todo, pause")
-    with pytest.raises(queues.QueueError, match="000055 is paused: lift the pause first"):
-        load(paths).move("000055", "code-doing")
-    with pytest.raises(queues.QueueError, match="is paused"):
-        load(paths).start("000055")
-    assert load(paths).move("000055", "code-doing", "the human's word", force=True).startswith("000055: code-todo → code-doing")
+def sent_of(notices: queues.Notices, item: str) -> list[str | None]:
+    return [notice.sent for notice in notices.read().values() if notice.item.endswith(item)]
 
 
-def test_a_paused_item_in_a_doing_goes_to_its_to_do_and_a_flagged_one_to_its_done_053123(paths: queues.Paths) -> None:
-    write_item(paths.backlog, "20261203000056", "Both", "imp, arch, code-doing, pause, needs-human")
-    write_item(paths.backlog, "20261203000057", "Flagged", "imp, arch, code-doing, needs-human")
-    write_item(paths.backlog, "20261203000058", "Parent", "imp, arch, code-doing, pause")
-    write_item(paths.backlog, "20261203000059", "Child", "imp, arch, code-todo, parent-000058")
+def test_a_macs_item_in_code_is_told_to_coord_macs_with_pull_on_and_off(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
+    switch(paths, "code")
+    assert ("arch/coord-macs", "000002 code: ready") in [(address, subject) for address, subject, _ in mail]
+    assert "brief its agent" in next(body for address, _, body in mail if address == "arch/coord-macs")
+    mail.clear()
+    switch(paths, "code", word="pull")
+    run(paths, "sweep")
+    assert not any(address == "macs/lead-eng" for address, _, _ in mail)
+
+
+def test_an_item_in_macs_and_another_repo_keeps_the_code_coordinator(paths: queues.Paths) -> None:
+    write_item(paths.backlog, "20261203000090", "Both", "imp, arch, macs, code-todo")
+    write_item(paths.backlog, "20261203000091", "Macs", "imp, macs, review-code-todo")
+    loaded = load(paths)
+    both, macs = (next(item for item in loaded.items if item.id == ident) for ident in ("000090", "000091"))
+    assert loaded.coordinator(both, "code") == "arch/coord-code"
+    assert loaded.coordinator(macs, "code") == loaded.coordinator(macs, "review-code") == "arch/coord-macs"
+    assert loaded.coordinator(macs, "publish") == "arch/coord-release"
+
+
+def test_a_macs_item_in_doing_goes_to_coord_macs(paths: queues.Paths) -> None:
+    write_item(paths.backlog, "20261203000092", "Worked", "imp, macs, code-doing")
+    loaded = load(paths)
+    item   = next(each for each in loaded.items if each.id == "000092")
+    assert loaded.coordinator(item, "code") == "arch/coord-macs"
+
+
+def test_a_limit_raise_tells_a_crowded_out_item_again(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch) -> None:
+    notices = told_then_crowded_out(paths, mail)
+    assert sent_of(notices, "000002") == [queues.LAPSED] and mail == []
+    monkeypatch.setattr(queues, "RENEW_QUIET", timedelta(0))
+    run(paths, "limit", "code", "none")
+    run(paths, "sweep")
+    run(paths, "sweep")
+    assert ("arch/coord-macs", "000002 code: ready again") in [(address, subject) for address, subject, _ in mail]
+    body = next(body for address, subject, body in mail if subject == "000002 code: ready again")
+    assert "if an agent already has it" in body and "the human pushed" not in body
+
+
+def test_inside_the_quiet_time_nothing_is_written_and_after_it_the_mail_goes(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch) -> None:
+    notices = told_then_crowded_out(paths, mail)
+    run(paths, "limit", "code", "none")
+    run(paths, "sweep")
+    assert mail == [] and sent_of(notices, "000002") == [queues.LAPSED]
+    monkeypatch.setattr(queues, "RENEW_QUIET", timedelta(0))
+    run(paths, "sweep")
+    run(paths, "sweep")
+    assert "000002 code: ready again" in [subject for _, subject, _ in mail]
+
+
+def test_a_failed_first_mail_then_crowded_out_is_told_with_the_plain_words(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch) -> None:
+    run(paths, "limits", "on")
+    run(paths, "limit", "code", "1")
+    switch(paths, "code")
+    assert mail == []
+    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, low=False, **kwargs: False)
+    run(paths, "limit", "code", "none")
+    run(paths, "limit", "code", "1")
+    run(paths, "sweep")
+    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, low=False, **kwargs: mail.append((address, subject, body)) or True)
+    run(paths, "limit", "code", "none")
+    run(paths, "sweep")
+    run(paths, "sweep")
+    assert "000002 code: ready" in [subject for _, subject, _ in mail] and not any("again" in subject for _, subject, _ in mail)
+
+
+def test_a_voided_todo_record_whose_item_may_start_is_told_with_the_plain_words(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
+    switch(paths, "code")
+    mail.clear()
+    notices = queues.Notices(paths.out / "notices.jsonl")
+    for notice in notices.read().values():
+        notices.write(dataclasses.replace(notice, sent=queues.VOID, told=None))
+    run(paths, "sweep")
+    run(paths, "sweep")
+    assert "000002 code: ready" in [subject for _, subject, _ in mail]
+
+
+def test_a_voided_publish_done_record_is_never_owed_again(paths: queues.Paths) -> None:
+    notices = queues.Notices(paths.out / "notices.jsonl")
+    notice  = queues.Notice("20261203000007", "publish-done", "", queues.VOID, "arch/coord-release")
+    notices.write(notice)
+    load(paths)._owe()
+    assert notices.read()[notice.key].sent == queues.VOID
+
+
+def test_after_a_push_a_first_notice_says_so_and_a_renewal_does_not(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
+    stamp   = "2026-12-17T10:00:00+08:00"
+    paths.out.mkdir(parents=True, exist_ok=True)
+    paths.moves.write_text(queues.Move(stamp, "20261203000002", "code-todo", "code-todo", "x", queues.BY_PUSH).to_json() + "\n", encoding="utf-8")
+    notices = queues.Notices(paths.out / "notices.jsonl")
+    first   = queues.Notice("20261203000002", "code-todo", stamp, None, "arch/coord-macs")
+    notices.write(first)
+    load(paths)._deliver(notices, first)
+    assert mail[-1][1] == "000002 code: ready (the human pushed it)"
+    again = dataclasses.replace(first, sent=None, told=stamp)
+    notices.write(again)
+    load(paths)._deliver(notices, again)
+    assert mail[-1][1] == "000002 code: ready again" and "pushed" not in mail[-1][2]
+
+
+def test_a_record_without_told_lapses_and_renews(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    sent    = "2026-12-17T10:00:00+08:00"
+    notices = queues.Notices(paths.out / "notices.jsonl")
+    old     = queues.Notice("20261203000002", "code-todo", "", sent, "arch/coord-macs")
+    notices.write(old)
+    run(paths, "limits", "on")
+    run(paths, "limit", "code", "0")
+    switch(paths, "code")
+    load(paths)._owe()
+    assert notices.read()[old.key] == dataclasses.replace(old, sent=queues.LAPSED, told=sent)
+    monkeypatch.setattr(queues, "RENEW_QUIET", timedelta(0))
+    run(paths, "limit", "code", "none")
+    load(paths)._owe()
+    renewed = notices.read()[old.key]
+    assert renewed.sent not in (None, queues.LAPSED, queues.VOID) and renewed.sent != sent and renewed.told == renewed.sent
+
+
+def test_a_new_arrival_gets_a_fresh_notice_not_a_renewal(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
+    sent    = "2026-12-17T10:00:00+08:00"
+    notices = queues.Notices(paths.out / "notices.jsonl")
+    old     = queues.Notice("20261203000002", "code-todo", "", sent, "arch/coord-macs")
+    notices.write(old)
+    arrival = "2026-12-17T11:00:00+08:00"
+    paths.moves.write_text(queues.Move(arrival, "20261203000002", "review-code-todo", "code-todo", "x", queues.BY_MOVE).to_json() + "\n", encoding="utf-8")
+    switch(paths, "code")
+    load(paths)._owe()
+    assert notices.read()[old.key].sent == sent
+    assert "000002 code: ready" in [subject for _, subject, _ in mail]
+    assert not [subject for _, subject, _ in mail if "again" in subject]
+
+
+def test_a_freed_place_tells_a_crowded_out_item_again(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch) -> None:
+    notices = told_then_crowded_out(paths, mail)
+    assert sent_of(notices, "000002") == [queues.LAPSED]
+    monkeypatch.setattr(queues, "RENEW_QUIET", timedelta(0))
+    load(paths).finish("000001")
+    run(paths, "sweep")
+    run(paths, "sweep")
+    assert ("arch/coord-code", "000003 code: ready again") in [(address, subject) for address, subject, _ in mail]
+
+
+def test_a_macs_items_no_bli_name_flag_goes_to_coord_macs(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
+    write_item(paths.backlog, "20261203000093", "Macs worked", "imp, macs, code-doing")
+    flag_move(paths, "20261203000093", "2026-12-09-100000+1100-engineer-7")
+    assert run(paths, "stalls") == 0
+    assert [(each[0], each[1]) for each in flags(mail)] == [("arch/coord-macs", "000093 agent engineer-7 has no bli- name")]
+
+
+def test_a_voided_first_notice_after_a_push_still_says_so_when_it_is_sent_again(paths: queues.Paths, real: None, mail: list[tuple[str, str, str]]) -> None:
+    stamp   = "2026-12-17T10:00:00+08:00"
+    paths.out.mkdir(parents=True, exist_ok=True)
+    paths.moves.write_text(queues.Move(stamp, "20261203000002", "code-todo", "code-todo", "x", queues.BY_PUSH).to_json() + "\n", encoding="utf-8")
+    notices = queues.Notices(paths.out / "notices.jsonl")
+    voided  = queues.Notice("20261203000002", "code-todo", stamp, queues.VOID, "arch/coord-macs")
+    notices.write(voided)
+    switch(paths, "code")
+    assert "000002 code: ready (the human pushed it)" in [subject for _, subject, _ in mail]
+
+
+@pytest.mark.parametrize("status", ["done", "dropped"])
+def test_a_closed_item_refuses_split_and_move(paths: queues.Paths, status: str) -> None:
+    write_item(paths.backlog, "20261203000070", "Closed", "bug, macs, miha", status=status)
+    before = {file.name: file.read_text(encoding="utf-8") for file in paths.backlog.glob("*.md")}
+    with pytest.raises(queues.QueueError, match=f"000070 is {status}: reopen it first.*or file a new item"):
+        load(paths).split("000070", ["macs", "miha"])
+    with pytest.raises(queues.QueueError, match=f"000070 is {status}: reopen it first"):
+        load(paths).move("000070", "code-todo")
+    assert {file.name: file.read_text(encoding="utf-8") for file in paths.backlog.glob("*.md")} == before
+
+
+def test_a_move_to_switch_over_done_still_closes_an_open_item(paths: queues.Paths) -> None:
+    write_item(paths.backlog, "20261203000071", "Open", "bug, macs, install-done")
+    switch(paths, "switch-over", word="advance")
+    load(paths).move("000071", "switch-over-done", "going live", True)
+    assert load(paths)._find("000071").status == "done"
+
+
+@pytest.mark.parametrize("status", ["done", "dropped"])
+def test_start_of_a_closed_item_with_a_stale_todo_tag_is_refused(paths: queues.Paths, status: str) -> None:
+    write_item(paths.backlog, "20261203000073", "Closed", "bug, macs, code-todo", status=status)
+    before = {file.name: file.read_text(encoding="utf-8") for file in paths.backlog.glob("*.md")}
+    with pytest.raises(queues.QueueError, match=f"000073 is {status}: reopen it first"):
+        load(paths).start("000073")
+    assert {file.name: file.read_text(encoding="utf-8") for file in paths.backlog.glob("*.md")} == before
+
+
+def move_lines(paths: queues.Paths) -> list[dict[str, str]]:
+    return [json.loads(line) for line in paths.moves.read_text(encoding="utf-8").splitlines()] if paths.moves.exists() else []
+
+
+@pytest.mark.parametrize("doing", ["review-design-doing", "code-doing"])
+def test_pausing_an_item_in_a_doing_moves_it_to_that_stages_to_do_in_one_step(paths: queues.Paths, real: None, doing: str) -> None:
+    write_item(paths.backlog, "20261203000080", "Working", f"imp, arch, {doing}", priority="medium")
+    stage = doing.removesuffix("-doing")
+    answer = load(paths).pause("000080", False)
+    assert answer == f"000080: paused\n000080: {doing} → {stage}-todo"
+    assert {f"{stage}-todo", "pause"} <= set(tags_of(paths, "000080")) and doing not in tags_of(paths, "000080")
+    [line] = [each for each in move_lines(paths) if each["to"] == f"{stage}-todo"]
+    assert line["from"] == doing and line["by"] == queues.BY_MOVE
+
+
+def test_a_paused_item_freed_from_a_doing_is_never_listed_to_start(paths: queues.Paths, real: None) -> None:
+    write_item(paths.backlog, "20261203000080", "Working", "imp, arch, code-doing", priority="medium")
+    load(paths).pause("000080", False)
+    assert "000080" not in load(paths).next("code", True)
+
+
+def test_lifting_a_pause_leaves_the_item_in_its_to_do(paths: queues.Paths, real: None) -> None:
+    write_item(paths.backlog, "20261203000080", "Working", "imp, arch, code-doing", priority="medium")
+    load(paths).pause("000080", False)
+    before = move_lines(paths)
+    assert load(paths).pause("000080", True) == "000080: unpaused"
+    assert "code-todo" in tags_of(paths, "000080") and "pause" not in tags_of(paths, "000080") and move_lines(paths) == before
+
+
+def test_pausing_a_parent_or_an_item_in_an_off_stage_moves_nothing(paths: queues.Paths, real: None) -> None:
+    write_item(paths.backlog, "20261203000080", "Parent", "imp, arch, code-doing", priority="medium")
+    write_item(paths.backlog, "20261203000081", "Child", "imp, arch, code-todo, parent-000080", priority="medium")
+    write_item(paths.backlog, "20261203000082", "Off", "imp, arch, review-code-doing", priority="medium")
+    switched_off(paths, "review-code")
+    assert load(paths).pause("000080", False) == "000080: paused"
+    assert "stage review-code is off" in load(paths).pause("000082", False)
+    assert "code-doing" in tags_of(paths, "000080") and "review-code-doing" in tags_of(paths, "000082")
+    assert queues.column_breach(next(item for item in load(paths).items if item.id == "000082"), off=frozenset({"review-code"})) is None
+
+
+def test_a_paused_item_is_refused_a_start_unless_forced(paths: queues.Paths, real: None) -> None:
+    write_item(paths.backlog, "20261203000080", "Rests", "imp, arch, code-todo, pause", priority="top")
+    with pytest.raises(queues.QueueError, match="paused: lift the pause first"):
+        load(paths).move("000080", "code-doing")
+    load(paths).move("000080", "code-doing", "the human said so", force=True)
+    assert "code-doing" in tags_of(paths, "000080")
+
+
+def test_paused_with_needs_human_in_a_doing_goes_to_its_to_do_and_flagged_alone_to_its_done(paths: queues.Paths) -> None:
+    write_item(paths.backlog, "20261203000080", "Both", "imp, arch, code-doing, needs-human, pause")
+    write_item(paths.backlog, "20261203000081", "Flag", "imp, arch, code-doing, needs-human")
     items = {item.id: item for item in load(paths).items}
-    assert queues.column_breach(items["000056"]) == (queues.HELD_DOING, "code-todo")
-    assert queues.column_breach(items["000057"]) == (queues.HELD_DOING, "code-done")
-    assert queues.column_breach(items["000056"], off=frozenset({"code"})) is None
-    assert queues.column_breach(items["000056"], parent=True) is None
+    assert queues.column_breach(items["000080"]) == (queues.HELD_DOING, "code-todo")
+    assert queues.column_breach(items["000081"]) == (queues.HELD_DOING, "code-done")
+    assert queues.column_breach(dataclasses.replace(items["000080"], tags=("imp", "arch", "code-todo", "pause"))) is None
 
 
-def test_a_paused_item_in_a_to_do_is_no_breach_and_a_flagged_one_is_053123(paths: queues.Paths) -> None:
-    write_item(paths.backlog, "20261203000060", "Resting", "imp, arch, code-todo, pause")
-    write_item(paths.backlog, "20261203000061", "Both", "imp, arch, code-todo, pause, needs-human")
-    write_item(paths.backlog, "20261203000062", "Flagged", "imp, arch, code-todo, needs-human")
-    items = {item.id: item for item in load(paths).items}
-    assert queues.column_breach(items["000060"]) is None and queues.column_breach(items["000061"]) is None
-    assert queues.column_breach(items["000062"]) == (queues.HELD_TODO, "review-design-done")
+def test_pausing_an_already_paused_item_still_in_a_doing_moves_it(paths: queues.Paths, real: None) -> None:
+    write_item(paths.backlog, "20261203000080", "By hand", "imp, arch, code-doing, pause", priority="medium")
+    assert load(paths).pause("000080", False) == "000080: already paused\n000080: code-doing → code-todo"
 
 
-def test_a_pause_in_an_off_stage_leaves_the_item_in_its_doing_until_the_stage_is_on_053123(paths: queues.Paths, real: None) -> None:
-    write_item(paths.backlog, "20261203000063", "Working", "imp, arch, code-doing")
-    load(paths).set_switch("code", "active", "off")
-    assert load(paths).pause("000063", False) == "000063: paused\n000063: stage code is off; the sweep moves it to code-todo once the stage is on"
-    assert "code-doing" in tags_of(paths, "000063")
-    assert load(paths).rest_held() == ""
-    snap = queues.Snapshot.from_queues(load(paths), "now")
-    assert "held in a doing" not in snap.items["20261203000063"].reasons
+def test_a_paused_parent_in_a_doing_is_no_column_breach(paths: queues.Paths) -> None:
+    write_item(paths.backlog, "20261203000080", "Parent", "imp, arch, code-doing, pause")
+    write_item(paths.backlog, "20261203000081", "Child", "imp, arch, code-todo, parent-000080")
+    queue = load(paths)
+    parent = next(item for item in queue.items if item.id == "000080")
+    assert queues.column_breach(parent) == (queues.HELD_DOING, "code-todo")
+    assert queues.column_breach(parent, parent=queue.is_parent(parent)) is None
+    assert queue.rest_held() == ""
 
 
-def test_a_pause_on_a_parent_sets_the_tag_and_moves_nothing_053123(paths: queues.Paths, real: None) -> None:
-    write_item(paths.backlog, "20261203000064", "Parent", "imp, arch, code-doing")
-    write_item(paths.backlog, "20261203000065", "Child", "imp, arch, code-todo, parent-000064")
-    assert load(paths).pause("000064", False) == "000064: paused"
-    assert "code-doing" in tags_of(paths, "000064")
+def test_a_paused_item_in_a_batch_stage_is_refused_a_batch_start_too(paths: queues.Paths, real: None) -> None:
+    write_item(paths.backlog, "20261203000080", "Rests", "imp, arch, code-todo, pause", priority="top")
+    with pytest.raises(queues.QueueError, match="paused"):
+        load(paths)._move("000080", "code-doing", queues.BY_BATCH)
 
 
-def test_the_sweeps_backstop_moves_a_pause_set_by_hand_and_leaves_a_lifted_one_053123(paths: queues.Paths, real: None) -> None:
-    write_item(paths.backlog, "20261203000066", "By hand", "imp, arch, review-design-doing, pause")
-    write_item(paths.backlog, "20261203000067", "Lifted", "imp, arch, review-design-doing")
-    assert load(paths).rest_held() == "000066: review-design-doing → review-design-todo"
-    assert "review-design-doing" in tags_of(paths, "000067")
-    assert load(paths).rest_held() == ""
-    assert load(paths).sweep_writes([]) == ""
-
-
-def test_the_snapshot_lists_a_paused_item_under_the_to_do_053123(paths: queues.Paths, real: None) -> None:
-    write_item(paths.backlog, "20261203000068", "Working", "imp, arch, code-doing")
-    load(paths).pause("000068", False)
-    snap = queues.Snapshot.from_queues(load(paths), "now")
-    assert "20261203000068" in snap.stage("code").states["todo"] and "20261203000068" not in snap.stage("code").states["doing"]
-    assert snap.items["20261203000068"].reasons == ("paused",)
+def test_the_sweep_moves_a_hand_set_pause_out_of_a_doing_and_leaves_an_unpaused_item(paths: queues.Paths, real: None) -> None:
+    write_item(paths.backlog, "20261203000080", "By hand", "imp, arch, code-doing, pause", priority="medium")
+    write_item(paths.backlog, "20261203000081", "Lifted", "imp, arch, code-doing", priority="medium")
+    assert load(paths).rest_held() == "000080: code-doing → code-todo"
+    assert "code-todo" in tags_of(paths, "000080") and "code-doing" in tags_of(paths, "000081")
+    [line] = [each for each in move_lines(paths) if each["to"] == "code-todo" and each["by"] == queues.BY_SWEEP]
+    assert line["from"] == "code-doing"
 
 
 def test_wait_on_holds_an_item_in_a_doing_until_the_target_is_installed(paths: queues.Paths, real: None) -> None:
@@ -4336,8 +4457,9 @@ def test_a_by_hand_item_waits_it_is_not_idle_and_next_marks_it_113414(paths: que
     write_item(paths.backlog, "20261203000091", "Free", "imp, arch, code-todo")
     run(paths, "limit", "code", "none")
     queue = load(paths)
-    assert [item.id for item in queue.idle_ready("code") if item.id in ("000090", "000091")] == ["000091"]
-    assert [item.id for item in queue.idle_ready("code", with_by_hand=True) if item.id in ("000090", "000091")] == ["000090", "000091"]
+    ours  = lambda items: [item.id for item in items if item.id in ("000090", "000091")]
+    assert ours(queue.idle_ready("code")) == ["000091"]
+    assert ours(queue.idle_ready("code", with_by_hand=True)) == ["000090", "000091"]
     assert queues.BY_HAND_NEXT in queue.next("code")
 
 
@@ -4354,250 +4476,200 @@ def test_a_lifted_wait_writes_the_pin_note_and_the_item_is_ready_113414(paths: q
 def test_the_by_hand_item_stays_in_stalls_113414(paths: queues.Paths) -> None:
     write_item(paths.backlog, "20261203000087", "Held", "imp, by-hand, arch, code-todo")
     queue = load(paths)
-    assert "000087" not in [item.id for item in queue.idle_ready("code")]
+    assert "000087" not in [item.id for item in queue.idle_ready("code")]  # fixture items share the stage
     assert "000087" in [item.id for item in queue.idle_ready("code", with_by_hand=True)]
 
 
-def fid(seed: str) -> str:
-    return hashlib.sha1(seed.encode()).hexdigest()
-
-
-def test_release_check_passes_the_tree_that_build_test_recorded_164849(paths: queues.Paths) -> None:
+def test_release_check_passes_the_tree_that_the_tester_recorded_164849(paths: queues.Paths) -> None:
     write_item(paths.backlog, "20261203000164", "Released", "enh, arch, build-release-todo", priority="immediate")
-    assert load(paths).tested("000164", fid("a"), fid("t")).startswith(f"000164: tested {fid('a')[:9]}")
-    assert load(paths).release_check("000164", fid("b"), fid("t").upper()) == f"000164: {fid('b')[:9]} has the tree that passed build test"
-
-
-@pytest.mark.parametrize("short", ["abc123", "g" * 40, fid("x")[:39], fid("x") + "0"])
-def test_tested_and_release_check_refuse_an_id_that_is_not_full_182505(paths: queues.Paths, fake: Path, short: str) -> None:
-    write_item(paths.backlog, "20261203000168", "Short", "enh, arch, build-release-todo", priority="immediate")
-    for commit, tree in ((short, fid("t")), (fid("c"), short)):
-        with pytest.raises(queues.QueueError, match="full 40-character id"):
-            load(paths).tested("000168", commit, tree)
-        with pytest.raises(queues.QueueError, match="full 40-character id"):
-            load(paths).release_check("000168", commit, tree)
-    assert not paths.tested.exists()
-    assert not any("build-test-todo" in call for call in calls(fake))
+    assert load(paths).tested("000164", fid("c1"), fid("t1")).startswith(f"000164: tested {fid('c1')[:9]}")
+    assert load(paths).release_check("000164", fid("c2"), fid("t1").upper()) == f"000164: {fid('c2')[:9]} has the tree that passed test"
 
 
 def test_release_check_sends_back_another_tree_or_no_record_164849(paths: queues.Paths, fake: Path) -> None:
     write_item(paths.backlog, "20261203000165", "Changed", "enh, arch, build-release-todo", priority="immediate")
     with pytest.raises(queues.QueueError, match="no passing tree recorded"):
-        load(paths).release_check("000165", fid("c"), fid("tree-x"))
-    load(paths).tested("000165", fid("d"), fid("tree-a"))
-    with pytest.raises(queues.QueueError, match=f"build test passed tree {fid('tree-a')[:9]}; sent back to build-test-todo"):
-        load(paths).release_check("000165", fid("e"), fid("tree-b"))
+        load(paths).release_check("000165", fid("c"), fid("x"))
+    load(paths).tested("000165", fid("d"), fid("a"))
+    with pytest.raises(queues.QueueError, match=f"test passed tree {fid('a')[:9]}; sent back to build-test-todo"):
+        load(paths).release_check("000165", fid("e"), fid("b"))
     assert any("build-test-todo" in call for call in calls(fake))
     assert "release check refused" in (paths.backlog / "20261203000165-slug.md").read_text(encoding="utf-8")
 
 
 def test_the_tested_and_release_check_commands_run_from_the_command_line_164849(paths: queues.Paths) -> None:
     write_item(paths.backlog, "20261203000166", "Cli", "enh, arch, build-release-todo", priority="immediate")
-    assert run(paths, "tested", "000166", fid("f"), fid("tree-c")) == 0
-    assert run(paths, "release-check", "000166", fid("g"), fid("tree-c")) == 0
+    assert run(paths, "tested", "000166", fid("f"), fid("c")) == 0
+    assert run(paths, "release-check", "000166", fid("g"), fid("c")) == 0
 
 
 def test_release_check_counts_only_the_latest_tested_record_133027(paths: queues.Paths, fake: Path) -> None:
     write_item(paths.backlog, "20261203000167", "Retested", "enh, arch, build-release-todo", priority="immediate")
-    load(paths).tested("000167", fid("a"), fid("tree-a"))
-    load(paths).tested("000167", fid("b"), fid("tree-b"))
-    assert load(paths).release_check("000167", fid("c"), fid("tree-b")).endswith("has the tree that passed build test")
-    with pytest.raises(queues.QueueError, match=f"build test passed tree {fid('tree-b')[:9]}; sent back to build-test-todo"):
-        load(paths).release_check("000167", fid("d"), fid("tree-a"))
+    load(paths).tested("000167", fid("a"), fid("ta"))
+    load(paths).tested("000167", fid("b"), fid("tb"))
+    assert load(paths).release_check("000167", fid("c"), fid("tb")).endswith("has the tree that passed test")
+    with pytest.raises(queues.QueueError, match=f"test passed tree {fid('tb')[:9]}; sent back to build-test-todo"):
+        load(paths).release_check("000167", fid("d"), fid("ta"))
 
 
-def test_a_no_build_item_goes_from_review_code_to_test_and_from_regression_to_publish_142039(paths: queues.Paths, real: None) -> None:
-    write_item(paths.backlog, "20261203000150", "Plain", "imp, misk, review-code-done")
-    write_item(paths.backlog, "20261203000151", "No build", "imp, misk, no-build, review-code-done")
-    write_item(paths.backlog, "20261203000152", "Both", "imp, misk, no-build, small, test-done")
-    items = {item.id: item for item in load(paths).items}
-    assert queues.following(items["000150"], "review-code") == "build-test"
-    assert queues.following(items["000151"], "review-code") == "test"
-    assert queues.following(items["000151"], "regression") == "publish"
-    assert queues.following(items["000150"], "regression") == queues.STAGES[queues.STAGES.index("regression") + 1] != "publish"
-    assert queues.following(items["000152"], "test") == "regression"
-    assert queues.preceding(items["000151"], "test") == "review-code" and queues.preceding(items["000151"], "publish") == "regression"
-    assert queues.preceding(items["000150"], "test") == queues.STAGES[queues.STAGES.index("test") - 1]
-    assert queues.column_breach(items["000151"]) == (queues.FREE_DONE, "test-todo")
+def test_tested_and_release_check_refuse_a_short_or_odd_id_and_change_nothing_182504(paths: queues.Paths, fake: Path) -> None:
+    write_item(paths.backlog, "20261203000168", "Short", "enh, arch, build-release-todo", priority="immediate")
+    for commit, tree in [("abc123", fid("t")), (fid("c"), fid("t")[:12]), ("g" * 40, fid("t")), (fid("c") + "0", fid("t"))]:
+        with pytest.raises(queues.QueueError, match="is not a full id"):
+            load(paths).tested("000168", commit, tree)
+        with pytest.raises(queues.QueueError, match="is not a full id"):
+            load(paths).release_check("000168", commit, tree)
+    assert not paths.tested.exists()
+    assert not any("build-test-todo" in call for call in calls(fake))
+    assert "release check refused" not in (paths.backlog / "20261203000168-slug.md").read_text(encoding="utf-8")
 
 
-def test_a_no_build_item_failed_at_review_test_or_publish_goes_to_test_142039(paths: queues.Paths, real: None) -> None:
-    write_item(paths.backlog, "20261203000153", "No build", "imp, misk, no-build, review-test-doing")
-    write_item(paths.backlog, "20261203000154", "No build", "imp, misk, no-build, publish-doing")
-    write_item(paths.backlog, "20261203000155", "Plain", "imp, misk, publish-doing")
-    assert load(paths).send_back("000153").splitlines()[0] == "000153: review-test-doing → test-todo"
-    assert load(paths).send_back("000154").splitlines()[0] == "000154: publish-doing → test-todo"
-    assert load(paths).send_back("000155").splitlines()[0] == "000155: publish-doing → build-release-todo"
-    assert queues.sent_back_to(next(item for item in load(paths).items if item.id == "000155"), "publish") == "build-release" and queues.sent_back_to(next(item for item in load(paths).items if item.id == "000153"), "review-code") == "code"
+def entrance_ids(paths: queues.Paths, capsys: pytest.CaptureFixture[str], stage: str = "code") -> tuple[int, str, str]:
+    capsys.readouterr()
+    code = run(paths, "next", stage, "--entrance")
+    out, err = capsys.readouterr()
+    return code, out, err
 
 
-def test_build_none_adds_the_tag_with_a_plan_note_and_full_removes_it_142039(paths: queues.Paths, fake: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_next_entrance_prints_bare_ids_with_no_footer_or_sweep_line_134816(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
+    run(paths, "entrance", "code", "none")
+    paths.out.mkdir(parents=True, exist_ok=True)
+    (paths.out / queues.CHECK_FILE).write_text("000001 looks behind\n", encoding="utf-8")
+    capsys.readouterr()
+    run(paths, "next", "code")
+    assert "1 items look behind" in capsys.readouterr().out
+    assert entrance_ids(paths, capsys) == (0, "000003\n000002\n", "")
+    run(paths, "entrance", "code", "immediate")
+    assert entrance_ids(paths, capsys) == (0, "000003\n", "")
+
+
+def test_next_entrance_is_empty_when_none_is_admitted_134816(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
+    run(paths, "entrance", "code", "ubermax")
+    assert entrance_ids(paths, capsys) == (0, "\n", "")
+
+
+def test_next_entrance_leaves_out_held_by_hand_parent_and_waiting_items_134816(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
+    run(paths, "entrance", "code", "none")
+    write_item(paths.backlog, "20261203000011", "Paused", "enh, arch, code-todo, pause")
+    write_item(paths.backlog, "20261203000012", "Flagged", "enh, arch, code-todo, needs-human")
+    write_item(paths.backlog, "20261203000013", "ByHand", "enh, arch, code-todo, by-hand")
+    write_item(paths.backlog, "20261203000014", "Waiter", "enh, arch, code-todo, waits-on-000002")
+    write_item(paths.backlog, "20261203000015", "Parent", "enh, arch, code-todo")
+    write_item(paths.backlog, "20261203000016", "Child", "enh, arch, code-doing, parent-000015")
+    assert entrance_ids(paths, capsys)[1].split() == ["000003", "000002"]
+
+
+def test_next_entrance_ignores_the_limit_134816(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
+    run(paths, "entrance", "code", "none")
+    run(paths, "limits", "on")
+    run(paths, "limit", "code", "0")
+    assert load(paths).next("code") == "nothing may start in code"
+    assert entrance_ids(paths, capsys)[1].split() == ["000003", "000002"]
+
+
+def test_next_entrance_fails_for_a_queue_that_is_off_134816(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
+    run(paths, "active", "code", "off")
+    code, out, err = entrance_ids(paths, capsys)
+    assert code == 1 and out == "" and "code is off" in err
+
+
+def test_next_entrance_prints_no_sweep_line_when_the_sweep_is_down_134816(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
+    run(paths, "entrance", "code", "none")
+    paths.out.mkdir(parents=True, exist_ok=True)
+    (paths.out / queues.SWEEP_FILE).write_text(json.dumps({"time": (datetime.now().astimezone() - timedelta(hours=3)).isoformat(timespec="seconds")}), encoding="utf-8")
+    capsys.readouterr()
+    run(paths, "next", "code")
+    assert "sweep loop is down" in capsys.readouterr().out
+    assert entrance_ids(paths, capsys) == (0, "000003\n000002\n", "")
+
+
+def test_next_refuses_all_and_entrance_together_134816(paths: queues.Paths) -> None:
+    with pytest.raises(SystemExit) as stop:
+        run(paths, "next", "code", "--all", "--entrance")
+    assert stop.value.code == 2
+
+
+def test_the_no_build_tag_sits_after_small_and_before_the_repos() -> None:
+    assert backlog.order_tags(["macs", "no-build", "small", "ux", "code-todo", "bug"]) == ["bug", "ux", "small", "no-build", "macs", "code-todo"]
+
+
+def test_a_no_build_item_skips_build_test_and_build_release_143521(paths: queues.Paths) -> None:
+    write_item(paths.backlog, "20261203000601", "Docs", f"job, review-code-done, {backlog.NO_BUILD}")
+    write_item(paths.backlog, "20261203000602", "Docs small", f"job, test-done, {backlog.NO_BUILD}, {backlog.SMALL}")
+    items = {each.id: each for each in load(paths).items}
+    assert queues.following(items["000601"], "review-code") == "test"
+    assert queues.following(items["000601"], "regression") == "publish"
+    assert queues.following(items["000601"], "test") == "review-test"
+    assert queues.following(items["000602"], "test") == "regression"
+    assert queues.preceding(items["000601"], "test") == "review-code"
+    assert queues.preceding(items["000601"], "publish") == "regression"
+    assert queues.following(items["000008"], "review-code") == "build-test"
+
+
+def test_a_no_build_item_is_sent_back_to_test_never_to_a_build_stage_143521(paths: queues.Paths) -> None:
+    write_item(paths.backlog, "20261203000603", "Docs", f"job, review-test-doing, {backlog.NO_BUILD}")
+    item = next(each for each in load(paths).items if each.id == "000603")
+    assert queues.sent_back_to(item, "review-test") == "test"
+    assert queues.sent_back_to(item, "publish") == "test"
+    assert queues.sent_back_to(item, "review-code") == "code"
+
+
+def test_a_full_item_is_sent_back_as_before_143521(paths: queues.Paths) -> None:
+    item = next(each for each in load(paths).items if each.id == "000008")
+    assert queues.sent_back_to(item, "review-test") == "test" and queues.sent_back_to(item, "publish") == "build-release"
+
+
+def test_build_none_adds_the_tag_with_a_plan_note_and_full_removes_it_143521(paths: queues.Paths, fake: Path) -> None:
     assert load(paths).build("000002", "none", "scripts only") == "000002: build none"
     assert calls(fake) == ["20261203000002 --set enh no-build macs code-todo"]
     assert "build none: scripts only" in (paths.backlog / "20261203000002-slug.md").read_text(encoding="utf-8")
-    write_item(paths.backlog, "20261203000156", "Bare", "enh, no-build, macs, code-todo")
-    assert load(paths).build("000156", "none") == "000156: already no build"
-    assert load(paths).build("000156", "full") == "000156: build full"
-    assert calls(fake)[-1] == "20261203000156 --set enh macs code-todo"
-    assert load(paths).build("000002", "full") == "000002: already full build"
+    write_item(paths.backlog, "20261203000021", "Docs", "enh, no-build, macs, code-todo")
+    assert load(paths).build("000021", "none", "") == "000021: already no build"
+    assert load(paths).build("000021", "full", "") == "000021: build full"
+    assert calls(fake)[-1] == "20261203000021 --set enh macs code-todo"
+    assert load(paths).build("000002", "full", "") == "000002: already full build"
     with pytest.raises(queues.QueueError, match="none or full"):
-        load(paths).build("000002", "half")
-    assert run(paths, "build", "000002", "none") == 0 and "000002: build none" in capsys.readouterr().out
+        load(paths).build("000002", "some", "")
+
+
+def test_build_runs_from_the_command_line_143521(paths: queues.Paths, fake: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(paths, "build", "000002", "none", "--note", "docs") == 0
+    assert "000002: build none" in capsys.readouterr().out
     with pytest.raises(SystemExit):
-        run(paths, "build", "000002", "half")
+        run(paths, "build", "000002", "some")
 
 
-def test_a_no_build_item_wears_a_mark_142039(paths: queues.Paths) -> None:
-    write_item(paths.backlog, "20261203000157", "Bare", "enh, no-build, macs, code-todo")
-    assert "no build: skips build test and build release" in str(queues.Entry.from_item(next(i for i in load(paths).items if i.id == "000157"), load(paths), (), []).marks)
-    assert backlog.order_tags(["macs", "no-build", "small", "bug"]) == ["bug", "small", "no-build", "macs"]
-
-
-def test_release_check_sends_a_no_build_item_back_to_test_143522(paths: queues.Paths, fake: Path) -> None:
-    write_item(paths.backlog, "20261203000158", "Changed", "enh, arch, no-build, publish-todo", priority="immediate")
-    load(paths).tested("000158", fid("d"), fid("tree-a"))
+def test_release_check_sends_a_no_build_item_to_test_todo_and_a_full_one_to_build_test_todo_143521(paths: queues.Paths, fake: Path) -> None:
+    write_item(paths.backlog, "20261203000611", "Docs", f"enh, arch, publish-todo, {backlog.NO_BUILD}", priority="immediate")
+    write_item(paths.backlog, "20261203000612", "Code", "enh, arch, build-release-todo", priority="immediate")
+    load(paths).tested("000611", fid("d"), fid("a"))
+    load(paths).tested("000612", fid("d"), fid("a"))
     with pytest.raises(queues.QueueError, match="sent back to test-todo"):
-        load(paths).release_check("000158", fid("e"), fid("tree-b"))
-    assert any("test-todo" in call for call in calls(fake))
-
-
-def caller(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-    monkeypatch.setenv("MICA_AGENT", f"2026-12-22-010000+1100-{name}")
-
-
-@pytest.mark.parametrize("stage, wrong", [("code-doing", "bli-000901-code-reviewer"), ("review-code-doing", "bli-000901-engineer"), ("review-code-doing", "bli-000901-engineer-2"), ("design-doing", "bli-000901-engineer"),
-                                          ("build-test-doing", "bli-000901-tester"), ("build-release-doing", "bli-000901-engineer")])
-@pytest.mark.parametrize("form", ["word", "stage-state"])
-def test_a_wrong_role_may_not_move_the_stage_it_is_not_in_175836(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch, stage: str, wrong: str, form: str) -> None:
-    write_item(paths.backlog, "20261203000901", "Wrong role", f"imp, arch, {stage}", priority="medium")
-    caller(monkeypatch, wrong)
-    with pytest.raises(queues.QueueError, match="may not move 000901: it is in .*mail your coordinator"):
-        load(paths).finish("000901") if form == "word" else load(paths).move("000901", stage.replace("doing", "done"))
-
-
-@pytest.mark.parametrize("stage, right", [("code-doing", "bli-000902-engineer-2"), ("review-code-doing", "bli-000902-code-reviewer"), ("build-release-doing", "bli-000902-publisher2"), ("review-test-doing", "test-reviewer-1"),
-                                          ("code-doing", "coord-code"), ("code-doing", "lead-eng"), ("code-doing", "bli-000902-misk-publisher"), ("code-doing", "bli-000999-engineer")])
-def test_the_right_role_a_coordinator_or_an_unknown_role_may_move_175836(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch, stage: str, right: str) -> None:
-    write_item(paths.backlog, "20261203000902", "Right role", f"imp, arch, {stage}", priority="medium")
-    caller(monkeypatch, right)
-    assert "→" in load(paths).move("000902", stage.replace("doing", "done"))
-
-
-def test_a_reviewers_send_back_from_review_code_todo_and_a_forced_move_pass_175836(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    write_item(paths.backlog, "20261203000903", "Send back", "imp, arch, review-code-todo", priority="medium")
-    caller(monkeypatch, "bli-000903-code-reviewer")
-    assert "code-todo" in load(paths).move("000903", "code-todo")
-    write_item(paths.backlog, "20261203000904", "Forced", "imp, arch, code-doing", priority="medium")
-    caller(monkeypatch, "bli-000904-code-reviewer")
-    assert "code-done" in load(paths).move("000904", "code-done", "why", force=True)
-
-
-def test_a_tester_may_not_send_back_from_build_test_and_a_non_publisher_may_not_send_back_a_release_175836(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    write_item(paths.backlog, "20261203000906", "Tester", "imp, arch, build-test-doing", priority="medium")
-    caller(monkeypatch, "bli-000906-tester")
-    with pytest.raises(queues.QueueError, match="may not move 000906: it is in build-test-doing, which is the work of engineer"):
-        load(paths).send_back("000906", "no")
-    write_item(paths.backlog, "20261203000907", "Release", "imp, arch, publish-doing", priority="medium")
-    caller(monkeypatch, "bli-000907-engineer")
-    with pytest.raises(queues.QueueError, match="may not move 000907: it is in publish-doing, which is the work of publisher"):
-        load(paths).release_check("000907", fid("a"), fid("tree-a"))
-
-
-def test_the_engineer_of_175832_may_not_pass_review_code_but_may_pass_build_test_175836(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    write_item(paths.backlog, "20261203000908", "Own review", "imp, arch, review-code-doing", priority="medium")
-    caller(monkeypatch, "bli-000908-engineer")
-    with pytest.raises(queues.QueueError, match="may not move 000908"):
-        load(paths).finish("000908")
-    write_item(paths.backlog, "20261203000909", "Own build", "imp, arch, build-test-doing", priority="medium")
-    caller(monkeypatch, "bli-000909-engineer")
-    assert "build-test-done" in load(paths).finish("000909")
-
-
-def test_a_wrong_role_mover_is_no_doer_and_no_reviewer_175836(paths: queues.Paths, real: None) -> None:
-    write_item(paths.backlog, "20261203000905", "History", "imp, arch, review-code-todo", priority="medium")
-    logged(paths, "20261203000905", "code-doing", "code-done", "bli-000905-code-reviewer")
-    logged(paths, "20261203000905", "review-code-doing", "review-code-done", "bli-000905-engineer")
-    logged(paths, "20261203000905", "code-todo", "code-doing", "bli-000905-engineer")
-    item = next(each for each in load(paths).items if each.id == "000905")
-    assert load(paths).doers(item, "review-code") == {"bli-000905-engineer"}
-
-
-def test_role_helpers_read_names_175836() -> None:
-    assert queues.item_role("bli-000906-engineer-2") == ("000906", "engineer")
-    assert queues.item_role("bli-000906-publisher2") == ("000906", "publisher")
-    assert queues.item_role("bli-000906-misk-publisher") == ("000906", "misk-publisher")
-    assert queues.item_role("test-reviewer-1") is None
-    assert queues.role_ok("bli-000906-engineer", "regression")
-    assert not queues.role_ok("bli-000906-engineer-2", "review-code")
-
-
-def test_every_fill_start_role_is_in_the_role_table_175836() -> None:
-    import _queue_fill as queue_fill
-    for stage, starts in queue_fill.STARTS.items():
-        assert not starts.suffix or starts.suffix in queues.STAGE_ROLES[stage], stage
-
-
-@pytest.mark.parametrize("stage, wrong", [("code-doing", "bli-000907-code-reviewer"), ("review-code-doing", "bli-000907-engineer")])
-def test_pass_by_a_wrong_role_is_refused_and_leaves_the_stage_alone(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch, stage: str, wrong: str) -> None:
-    write_item(paths.backlog, "20261203000907", "Pass", f"imp, arch, {stage}", priority="medium")
-    caller(monkeypatch, wrong)
-    with pytest.raises(queues.QueueError, match="may not move 000907"):
-        load(paths).finish("000907", "done")
-    assert stage in next(each for each in load(paths).items if each.id == "000907").tags
-
-
-def test_the_engineers_own_build_test_pass_is_allowed(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    write_item(paths.backlog, "20261203000908", "Built", "imp, arch, build-test-doing", priority="medium")
-    caller(monkeypatch, "bli-000908-engineer")
-    assert "build-test-done" in load(paths).finish("000908", "built")
-
-
-def test_a_wrong_role_may_not_send_back_from_a_reviews_doing(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    write_item(paths.backlog, "20261203000909", "Back", "imp, arch, review-code-doing", priority="medium")
-    caller(monkeypatch, "bli-000909-engineer")
-    with pytest.raises(queues.QueueError, match="may not move 000909"):
-        load(paths).send_back("000909", "no")
-
-
-def test_a_tester_may_not_send_back_from_build_test_todo(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    write_item(paths.backlog, "20261203000910", "Tester back", "imp, arch, build-test-todo", priority="medium")
-    caller(monkeypatch, "bli-000910-tester")
-    with pytest.raises(queues.QueueError, match="may not move 000910"):
-        load(paths).move("000910", "code-todo")
-
-
-def test_release_check_by_a_caller_outside_build_release_gets_the_role_refusal(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    write_item(paths.backlog, "20261203000911", "Release", "imp, arch, build-release-doing", priority="medium")
-    caller(monkeypatch, "bli-000911-engineer")
-    with pytest.raises(queues.QueueError, match="may not move 000911"):
-        load(paths).release_check("000911", fid("a"), fid("tree1"))
-    caller(monkeypatch, "bli-000911-publisher")
+        load(paths).release_check("000611", fid("e"), fid("b"))
     with pytest.raises(queues.QueueError, match="sent back to build-test-todo"):
-        load(paths).release_check("000911", fid("a"), fid("tree1"))
+        load(paths).release_check("000612", fid("e"), fid("b"))
+    assert any("test-todo" in call and "build-test" not in call for call in calls(fake))
 
 
-def test_an_engineer_of_another_item_a_stage_outside_the_table_and_a_fill_move_pass(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    write_item(paths.backlog, "20261203000912", "Bundle member", "imp, arch, code-doing", priority="medium")
-    caller(monkeypatch, "bli-000999-engineer")
-    assert "code-done" in load(paths).move("000912", "code-done")
-    write_item(paths.backlog, "20261203000913", "Regressing", "imp, arch, regression-doing", priority="medium")
-    caller(monkeypatch, "bli-000913-engineer")
-    assert "regression-done" in load(paths).move("000913", "regression-done")
-    write_item(paths.backlog, "20261203000914", "Filled", "imp, arch, code-todo", priority="medium")
-    caller(monkeypatch, "bli-000914-code-reviewer")
-    assert "code-doing" in load(paths).start("000914", by=queues.BY_FILL)
+def test_a_failure_at_review_test_or_publish_sends_a_no_build_item_to_test_todo_143521(paths: queues.Paths, real: None) -> None:
+    write_item(paths.backlog, "20261203000613", "Docs", f"imp, review-test-doing, {backlog.NO_BUILD}")
+    write_item(paths.backlog, "20261203000614", "Docs", f"imp, publish-doing, {backlog.NO_BUILD}")
+    assert load(paths).send_back("000613").splitlines()[0] == "000613: review-test-doing → test-todo"
+    assert load(paths).send_back("000614").splitlines()[0] == "000614: publish-doing → test-todo"
 
 
-@pytest.mark.parametrize("item, moves, queue, expected", [
-    ("000915", [("code-doing", "code-done", "bli-000915-code-reviewer"), ("code-doing", "code-done", "bli-000915-engineer")], "review-code", {"bli-000915-engineer"}),
-    ("000916", [("code-todo", "code-doing", "bli-000916-engineer"), ("review-code-doing", "review-code-done", "bli-000916-engineer")], "review-code", {"bli-000916-engineer"}),
-    ("000918", [("code-todo", "code-doing", "bli-000918-misk-publisher")], "review-code", set()),
-    ("000917", [("code-todo", "code-doing", "bli-000917-engineer"), ("review-code-doing", "review-code-done", "bli-000917-code-reviewer")], "review-code", {"bli-000917-engineer"})])
-def test_doers_reads_the_recorded_histories_by_role(paths: queues.Paths, real: None, item: str, moves: list[tuple[str, str, str]], queue: str, expected: set[str]) -> None:
-    write_item(paths.backlog, f"20261203{item}", "History", f"imp, arch, {queue}-todo", priority="medium")
-    for source, target, who in moves:
-        logged(paths, f"20261203{item}", source, target, who)
-    assert load(paths).doers(next(each for each in load(paths).items if each.id == item), queue) == expected
+def test_a_no_build_send_back_walks_back_past_an_off_stage_and_lands_where_it_skips_143521(paths: queues.Paths, real: None) -> None:
+    write_item(paths.backlog, "20261203000615", "Docs", f"imp, review-test-doing, {backlog.NO_BUILD}")
+    switched_off(paths, "test")
+    assert load(paths).send_back("000615").splitlines()[0] == "000615: review-test-doing → code-todo"
+
+
+def test_a_no_build_item_is_not_left_behind_at_a_build_stage_143521(paths: queues.Paths) -> None:
+    write_item(paths.backlog, "20261203000616", "Docs", f"imp, review-code-doing, {backlog.NO_BUILD}")
+    item = next(each for each in load(paths).items if each.id == "000616")
+    behind = load(paths)._left_behind(item, ("review-code", "doing"), "test", "todo")
+    assert "build-test" not in behind and "build-release" not in behind
+    assert queues.landing(item, "review-code", frozenset({"review-code"})) == "test"
 
 
 @pytest.fixture
@@ -4763,100 +4835,201 @@ def test_a_close_does_not_list_a_file_held_by_its_own_active_agent(paths: queues
     assert queues.queue_archive.read_problems(paths.out) == []
 
 
-def entrance_ids(paths: queues.Paths, capsys: pytest.CaptureFixture[str], stage: str = "code") -> tuple[int, str, str]:
-    capsys.readouterr()
-    code = run(paths, "next", stage, "--entrance")
-    out, err = capsys.readouterr()
-    return code, out, err
+def caller(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    monkeypatch.setenv("MICA_AGENT", f"2026-12-22-010000+1100-{name}")
 
 
-def test_next_entrance_prints_bare_ids_with_no_footer_or_sweep_line_134816(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
-    run(paths, "entrance", "code", "none")
-    assert entrance_ids(paths, capsys) == (0, "000003\n000002\n", "")
-    run(paths, "entrance", "code", "immediate")
-    assert entrance_ids(paths, capsys) == (0, "000003\n", "")
+@pytest.mark.parametrize("stage, wrong", [("code-doing", "bli-000901-code-reviewer"), ("review-code-doing", "bli-000901-engineer"), ("design-doing", "bli-000901-engineer"), ("build-test-doing", "bli-000901-tester"), ("build-release-doing", "bli-000901-engineer")])
+def test_a_wrong_role_may_not_move_the_stage_it_is_not_in(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch, stage: str, wrong: str) -> None:
+    write_item(paths.backlog, "20261203000901", "Wrong role", f"imp, arch, {stage}", priority="medium")
+    caller(monkeypatch, wrong)
+    with pytest.raises(queues.QueueError, match="may not move 000901: it is in .*mail your coordinator"):
+        load(paths).move("000901", stage.replace("doing", "done"))
 
 
-def test_next_entrance_is_empty_when_none_is_admitted_134816(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
-    run(paths, "entrance", "code", "ubermax")
-    assert entrance_ids(paths, capsys) == (0, "\n", "")
+@pytest.mark.parametrize("stage, right", [("code-doing", "bli-000902-engineer-2"), ("review-code-doing", "bli-000902-code-reviewer"), ("build-release-doing", "bli-000902-publisher2"), ("review-test-doing", "test-reviewer-1"), ("code-doing", "coord-code"), ("code-doing", "lead-eng"), ("code-doing", "bli-000902-misk-publisher")])
+def test_the_right_role_a_coordinator_or_an_unknown_role_may_move(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch, stage: str, right: str) -> None:
+    write_item(paths.backlog, "20261203000902", "Right role", f"imp, arch, {stage}", priority="medium")
+    caller(monkeypatch, right)
+    assert "→" in load(paths).move("000902", stage.replace("doing", "done"))
 
 
-def test_next_entrance_ignores_the_limit_134816(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
-    run(paths, "entrance", "code", "none")
-    run(paths, "limits", "on")
-    run(paths, "limit", "code", "0")
-    assert load(paths).next("code") == "nothing may start in code"
-    assert entrance_ids(paths, capsys)[1].split() == ["000003", "000002"]
+def test_a_reviewers_send_back_from_review_code_todo_and_a_forced_move_pass(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_item(paths.backlog, "20261203000903", "Send back", "imp, arch, review-code-todo", priority="medium")
+    caller(monkeypatch, "bli-000903-code-reviewer")
+    assert "code-todo" in load(paths).move("000903", "code-todo")
+    write_item(paths.backlog, "20261203000904", "Forced", "imp, arch, code-doing", priority="medium")
+    caller(monkeypatch, "bli-000904-code-reviewer")
+    assert "code-done" in load(paths).move("000904", "code-done", "why", force=True)
 
 
-def test_next_entrance_fails_for_a_queue_that_is_off_134816(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
-    run(paths, "active", "code", "off")
-    code, out, err = entrance_ids(paths, capsys)
-    assert code == 1 and out == "" and "code is off" in err
+def test_a_wrong_role_mover_is_no_doer_and_no_reviewer(paths: queues.Paths, real: None) -> None:
+    write_item(paths.backlog, "20261203000905", "History", "imp, arch, review-code-todo", priority="medium")
+    logged(paths, "20261203000905", "code-doing", "code-done", "bli-000905-code-reviewer")
+    logged(paths, "20261203000905", "review-code-doing", "review-code-done", "bli-000905-engineer")
+    logged(paths, "20261203000905", "code-todo", "code-doing", "bli-000905-engineer")
+    item = next(each for each in load(paths).items if each.id == "000905")
+    assert load(paths).doers(item, "review-code") == {"bli-000905-engineer"}
 
 
-def test_find_matches_ids_first_and_resolves_a_path_only_when_no_id_matches_015503(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    for number in range(1, 6):
-        write_item(paths.backlog, f"2026120300{number:04d}", f"Item {number}", "imp, arch, code-todo")
-    queue = load(paths)
-    full  = queue._find("000003").full_id
+def test_role_helpers_read_names() -> None:
+    assert queues.item_role("bli-000906-engineer-2") == ("000906", "engineer")
+    assert queues.item_role("bli-000906-misk-publisher") == ("000906", "misk-publisher")
+    assert queues.item_role("test-reviewer-1") is None
+    assert queues.role_ok("bli-000906-engineer", "regression")
+
+
+def test_every_fill_start_role_is_in_the_role_table() -> None:
+    import _queue_fill as queue_fill
+    for stage, starts in queue_fill.STARTS.items():
+        assert not starts.suffix or starts.suffix in queues.STAGE_ROLES[stage], stage
+
+
+@pytest.mark.parametrize("stage, wrong", [("code-doing", "bli-000907-code-reviewer"), ("review-code-doing", "bli-000907-engineer")])
+def test_pass_by_a_wrong_role_is_refused_and_leaves_the_stage_alone(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch, stage: str, wrong: str) -> None:
+    write_item(paths.backlog, "20261203000907", "Pass", f"imp, arch, {stage}", priority="medium")
+    caller(monkeypatch, wrong)
+    with pytest.raises(queues.QueueError, match="may not move 000907"):
+        load(paths).finish("000907", "done")
+    assert stage in next(each for each in load(paths).items if each.id == "000907").tags
+
+
+def test_the_engineers_own_build_test_pass_is_allowed(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_item(paths.backlog, "20261203000908", "Built", "imp, arch, build-test-doing", priority="medium")
+    caller(monkeypatch, "bli-000908-engineer")
+    assert "build-test-done" in load(paths).finish("000908", "built")
+
+
+def test_a_wrong_role_may_not_send_back_from_a_reviews_doing(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_item(paths.backlog, "20261203000909", "Back", "imp, arch, review-code-doing", priority="medium")
+    caller(monkeypatch, "bli-000909-engineer")
+    with pytest.raises(queues.QueueError, match="may not move 000909"):
+        load(paths).send_back("000909", "no")
+
+
+def test_a_tester_may_not_send_back_from_build_test_todo(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_item(paths.backlog, "20261203000910", "Tester back", "imp, arch, build-test-todo", priority="medium")
+    caller(monkeypatch, "bli-000910-tester")
+    with pytest.raises(queues.QueueError, match="may not move 000910"):
+        load(paths).move("000910", "code-todo")
+
+
+def test_release_check_by_a_caller_outside_build_release_gets_the_role_refusal(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_item(paths.backlog, "20261203000911", "Release", "imp, arch, build-release-doing", priority="medium")
+    caller(monkeypatch, "bli-000911-engineer")
+    with pytest.raises(queues.QueueError, match="may not move 000911"):
+        load(paths).release_check("000911", fid("c"), fid("t"))
+    caller(monkeypatch, "bli-000911-publisher")
+    with pytest.raises(queues.QueueError, match="sent back to build-test-todo"):
+        load(paths).release_check("000911", fid("c"), fid("t"))
+
+
+def test_an_engineer_of_another_item_a_stage_outside_the_table_and_a_fill_move_pass(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_item(paths.backlog, "20261203000912", "Bundle member", "imp, arch, code-doing", priority="medium")
+    caller(monkeypatch, "bli-000999-engineer")
+    assert "code-done" in load(paths).move("000912", "code-done")
+    write_item(paths.backlog, "20261203000913", "Regressing", "imp, arch, regression-doing", priority="medium")
+    caller(monkeypatch, "bli-000913-engineer")
+    assert "regression-done" in load(paths).move("000913", "regression-done")
+    write_item(paths.backlog, "20261203000914", "Filled", "imp, arch, code-todo", priority="medium")
+    caller(monkeypatch, "bli-000914-code-reviewer")
+    assert "code-doing" in load(paths).start("000914", by=queues.BY_FILL)
+
+
+@pytest.mark.parametrize("item, moves, queue, expected", [
+    ("000915", [("code-doing", "code-done", "bli-000915-code-reviewer"), ("code-doing", "code-done", "bli-000915-engineer")], "review-code", {"bli-000915-engineer"}),
+    ("000916", [("code-todo", "code-doing", "bli-000916-engineer"), ("review-code-doing", "review-code-done", "bli-000916-engineer")], "review-code", {"bli-000916-engineer"}),
+    ("000918", [("code-todo", "code-doing", "bli-000918-misk-publisher")], "review-code", set()),
+    ("000917", [("code-todo", "code-doing", "bli-000917-engineer"), ("review-code-doing", "review-code-done", "bli-000917-code-reviewer")], "review-code", {"bli-000917-engineer"})])
+def test_doers_reads_the_recorded_histories_by_role(paths: queues.Paths, real: None, item: str, moves: list[tuple[str, str, str]], queue: str, expected: set[str]) -> None:
+    write_item(paths.backlog, f"20261203{item}", "History", f"imp, arch, {queue}-todo", priority="medium")
+    for source, target, who in moves:
+        logged(paths, f"20261203{item}", source, target, who)
+    assert load(paths).doers(next(each for each in load(paths).items if each.id == item), queue) == expected
+
+
+def test_find_matches_by_id_without_resolving_any_path(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch) -> None:
+    for number in range(20):
+        write_item(paths.backlog, f"2026120300{number:04d}", f"Item {number}", "bug, arch, code-todo")
+    loaded = load(paths)
     resolved: list[Path] = []
-    real_resolve = Path.resolve
-    monkeypatch.setattr(Path, "resolve", lambda self, *args, **kwargs: resolved.append(self) or real_resolve(self, *args, **kwargs))
-    assert queue._find("000003").full_id == full and queue._find(full).full_id == full
+    original = Path.resolve
+    monkeypatch.setattr(Path, "resolve", lambda self, *args, **kwargs: resolved.append(self) or original(self, *args, **kwargs))
+    assert loaded._find("000005").full_id == "20261203000005" and loaded._find("20261203000007").id == "000007"
     assert resolved == []
-    assert queue._find(str(queue._find("000004").path)).id == "000004"
+
+
+def test_find_still_finds_by_a_path_and_refuses_an_unknown_id(paths: queues.Paths) -> None:
+    write_item(paths.backlog, "20261203000001", "One", "bug, arch, code-todo")
+    loaded = load(paths)
+    assert loaded._find(str(paths.backlog / "20261203000001-slug.md")).id == "000001"
     with pytest.raises(queues.QueueError, match="no item 999999"):
-        queue._find("999999")
+        loaded._find("999999")
 
 
-def test_the_sweeps_locked_steps_resolve_no_path_when_nothing_is_due_015503(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    write_item(paths.backlog, "20261203000090", "Resting", "imp, arch, code-todo, pause")
-    write_item(paths.backlog, "20261203000091", "Waiting", "imp, arch, code-todo, waits-on-000092")
-    write_item(paths.backlog, "20261203000092", "Target", "imp, arch, code-todo")
-    queue    = load(paths)
-    resolved: list[Path] = []
-    real_resolve = Path.resolve
-    monkeypatch.setattr(Path, "resolve", lambda self, *args, **kwargs: resolved.append(self) or real_resolve(self, *args, **kwargs))
+def test_find_refuses_an_id_two_items_share(paths: queues.Paths) -> None:
+    write_item(paths.backlog, "20261203000001", "One", "bug, arch, code-todo")
+    write_item(paths.backlog, "20261204000001", "Two", "bug, arch, code-todo")
+    with pytest.raises(queues.QueueError, match="more than one item"):
+        load(paths)._find("000001")
+
+
+def test_the_sweep_records_each_locked_steps_time(paths: queues.Paths, real: None) -> None:
     took: dict[str, float] = {}
-    assert queue.sweep_writes([], took) == ""
+    load(paths).sweep_writes([], took)
     assert set(took) == {"apply_facts", "pass_over_off", "clear_waits", "rest_held"}
-    assert len(resolved) <= 1
 
 
-def test_a_pause_set_after_the_sweep_began_is_seen_by_rest_held_015503(paths: queues.Paths, real: None) -> None:
-    write_item(paths.backlog, "20261203000093", "Working", "imp, arch, code-doing")
-    stale = load(paths)
-    write_item(paths.backlog, "20261203000093", "Working", "imp, arch, code-doing, pause")
-    assert stale.rest_held() == "000093: code-doing → code-todo"
+def test_a_waiting_item_with_a_released_target_still_clears(paths: queues.Paths, real: None) -> None:
+    write_item(paths.backlog, "20261203000001", "Waiting", f"bug, arch, code-todo, {queues.WAITS_ON}000002")
+    write_item(paths.backlog, "20261203000002", "Gone", "bug, arch, code-todo", status="dropped")
+    assert "no longer waits on 000002" in load(paths).clear_waits()
+    assert load(paths).clear_waits() == ""
 
 
-def test_the_held_line_carries_a_wall_figure_and_a_long_wall_hold_alone_is_logged_015503(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    path = tmp_path / "queues.lock"
-    with queues.Lock(path, by="sweep"):
-        queues.HELD_WALL[path] = time.time() - 962
-    line = (tmp_path / queues.WAITS_FILE).read_text(encoding="utf-8")
-    assert re.search(r"held 0\.\d\ds \(wall 16m0\ds\) pid=\d+ by=sweep", line)
+def test_a_long_wall_hold_is_logged_though_the_monotonic_one_is_short(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(queues, "HOLD_LOGGED", 3.0)
+    lock = tmp_path / "queues.lock"
+    with queues.Lock(lock, by="slept"):
+        queues.HELD_WALL[lock] = time.time() - 962
+    assert re.search(r" held 0\.\d\ds \(wall 16m0\ds\) pid=\d+ by=slept", (tmp_path / queues.WAITS_FILE).read_text(encoding="utf-8"))
 
 
-def test_find_still_finds_an_item_by_a_bare_file_name_015503(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    write_item(paths.backlog, "20261203000095", "Named", "imp, arch, code-todo")
-    queue = load(paths)
-    monkeypatch.chdir(paths.backlog)
-    name  = queue._find("000095").path.name
-    assert queue._find(name).id == "000095"
 
-
-def test_a_sweep_over_800_items_with_nothing_due_holds_the_lock_under_a_second_015503(paths: queues.Paths, real: None) -> None:
-    for number in range(800):
-        tags = "imp, arch, code-todo, pause" if number < 40 else "imp, arch, code-todo, waits-on-000900" if number < 58 else "imp, arch, code-todo"
-        write_item(paths.backlog, f"20261203{number + 1000:06d}", f"Item {number}", tags)
-    write_item(paths.backlog, "20261203000900", "Target", "imp, arch, code-todo")
-    queue = load(paths)
-    start = time.monotonic()
+def test_a_sweep_over_many_resting_and_waiting_items_none_due_reloads_and_resolves_nothing_per_item(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 200 items stand in for the design's 800: the counts, not the clock, show a per-item reload coming back
+    write_item(paths.backlog, "20261203999999", "Target", "bug, arch, code-todo")
+    for number in range(40):
+        write_item(paths.backlog, f"2026120300{number:04d}", f"Resting {number}", "bug, arch, code-todo, pause")
+    for number in range(18):
+        write_item(paths.backlog, f"2026120301{number:04d}", f"Waiting {number}", f"bug, arch, code-todo, {queues.WAITS_ON}999999")
+    for number in range(140):
+        write_item(paths.backlog, f"2026120302{number:04d}", f"Plain {number}", "bug, arch, code-todo")
+    queue    = load(paths)
+    reloads: list[int] = []
+    resolved: list[Path] = []
+    original_reloaded = queues.Queues.reloaded
+    original_resolve  = Path.resolve
+    monkeypatch.setattr(queues.Queues, "reloaded", lambda self: reloads.append(1) or original_reloaded(self))
+    monkeypatch.setattr(Path, "resolve", lambda self, *args, **kwargs: resolved.append(self) or original_resolve(self, *args, **kwargs))
+    started = time.monotonic()
     assert queue.sweep_writes([]) == ""
-    assert time.monotonic() - start < 1.0
+    assert time.monotonic() - started < 1.0
+    assert len(reloads) <= 10 and len(resolved) <= 1  # a fixed few (the lock wrapper reloads around each step), never one per item
+
+
+def test_find_finds_an_item_by_a_bare_file_name(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_item(paths.backlog, "20261203000001", "One", "bug, arch, code-todo")
+    write_item(paths.backlog, "20261203000002", "Two", "bug, arch, code-todo")
+    monkeypatch.chdir(paths.backlog)
+    assert load(paths)._find("20261203000002-slug.md").id == "000002"
+
+
+def test_a_pause_set_after_the_sweep_began_is_seen_by_rest_held(paths: queues.Paths, real: None) -> None:
+    write_item(paths.backlog, "20261203000080", "Late pause", "imp, arch, code-doing", priority="medium")
+    queue = load(paths)
+    write_item(paths.backlog, "20261203000080", "Late pause", "imp, arch, code-doing, pause", priority="medium")
+    assert queue.rest_held() == "000080: code-doing → code-todo"
 
 
 FIXTURE_CONTROLS = '''[regression]
@@ -4886,17 +5059,177 @@ active = false
 act-after = 5
 tell-after = 20
 
-''' + "".join(f"[{stage}]\nact-after = {10 if stage in ('build-test', 'build-release') else 5}\ntell-after = 20\n\n" for stage in queues.QUEUES if stage not in ("regression", "install", "human-review")) + '''[fill]
+''' + "".join(f"[{stage}]\nact-after = {10 if stage in ('build-test', 'build-release') else 5}\ntell-after = 20\n\n" for stage in queues.QUEUES if stage not in ("regression", "install", "human-review")) + '''[stalls]
+mail-budget = 30
+mail-timeout = 10
+
+[board]
+floor = 55
+heat-every = 60
+
+[fill]
 act-per-pass = 3
 '''
 
 
-def test_112945_a_missing_fill_setting_mails_coord_code(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch, mail: list[tuple[str, str, str]]) -> None:
+def test_board_command_draws_and_beats_and_prints_nothing(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
+    # 103504
+    assert run(paths, "board") == 0
+    assert capsys.readouterr().out == "" and (paths.out / "board.json").exists() and (paths.out / "backlog-board.html").exists()
+
+
+def test_board_pass_with_no_reason_loads_no_items_and_prints_nothing(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    # 112554
+    assert run(paths, "board") == 0
+    monkeypatch.setattr(queues.Queues, "from_paths", classmethod(lambda cls, *args, **kwargs: pytest.fail("no items should load")))
+    assert run(paths, "board") == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_a_writer_asks_for_a_redraw_and_a_reader_does_not(paths: queues.Paths, fake: Path) -> None:
+    # 112554
+    folder = paths.out / "board-requests"
+    assert run(paths, "show") == 0 and not folder.exists()
+    assert run(paths, "priority", "000002", "low") == 0 and list(folder.glob("*"))
+
+
+def test_the_next_board_pass_draws_a_request_and_clears_it(paths: queues.Paths) -> None:
+    assert run(paths, "board") == 0
+    (paths.out / "backlog-board.html").unlink()
+    queues.queue_board.request(paths.out)
+    assert run(paths, "board") == 0
+    assert (paths.out / "backlog-board.html").exists() and not list((paths.out / "board-requests").glob("*"))
+
+
+def test_a_missing_board_setting_stops_the_command_naming_key_and_file(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
+    paths.controls.write_text(FIXTURE_CONTROLS.replace("floor = 55\n", ""), encoding="utf-8")
+    assert run(paths, "board") == 1
+    err = capsys.readouterr().err
+    assert "floor" in err and "queues.toml" in err
+
+
+def test_stalls_command_sends_nothing_and_beats_when_nothing_is_due(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(queues, "send_mail", lambda *args, **kwargs: pytest.fail("no mail expected"))
+    monkeypatch.setattr(queues.Queues, "flag_agents", lambda self, budget=None: [])
+    monkeypatch.setattr(queues.Queues, "flag_stalls", lambda self, now, budget=None: [])
+    assert run(paths, "stalls") == 0
+    assert capsys.readouterr().out == "" and (paths.out / "stalls.json").exists()
+
+
+def test_stalls_command_prints_a_notice_still_owed(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(queues.Queues, "flag_agents", lambda self, budget=None: ["000001: mail to a/b failed; the flag for x is still owed"])
+    monkeypatch.setattr(queues.Queues, "flag_stalls", lambda self, now, budget=None: [])
+    run(paths, "stalls")
+    assert "still owed" in capsys.readouterr().out
+
+
+def test_a_missing_stalls_setting_stops_the_command_naming_key_and_file(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
+    paths.controls.write_text(FIXTURE_CONTROLS.replace("mail-timeout = 10\n", ""), encoding="utf-8")
+    assert run(paths, "stalls") == 1
+    err = capsys.readouterr().err
+    assert "mail-timeout" in err and "queues.toml" in err
+
+
+def test_no_stalls_section_at_all_stops_the_command_naming_the_file(paths: queues.Paths, capsys: pytest.CaptureFixture[str]) -> None:
+    paths.controls.write_text(FIXTURE_CONTROLS.split("[stalls]")[0], encoding="utf-8")
+    assert run(paths, "stalls") == 1
+    err = capsys.readouterr().err
+    assert "mail-budget" in err and "queues.toml" in err
+
+
+def test_the_mail_budget_starts_no_send_with_less_than_one_timeout_left() -> None:
+    assert not queues.MailBudget(left=5.0, each=10.0).allows() and queues.MailBudget(left=10.0, each=10.0).allows()
+
+
+def test_a_send_inside_the_budget_spends_its_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[float | None] = []
+    ticks = [100.0, 103.5]
+    real  = queues.time.monotonic
+    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, **kwargs: seen.append(kwargs["timeout"]) or True)
+    monkeypatch.setattr(queues.time, "monotonic", lambda: ticks.pop(0) if ticks else real())
+    budget = queues.MailBudget(left=30.0, each=10.0)
+    assert budget.send("a/b", "s", "b") and seen == [10.0] and budget.left == 26.5
+
+
+def one_stall(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch) -> queues.Queues:
+    from _queue_stalls import Stall
+    paths.out.mkdir(parents=True, exist_ok=True)
+    found = load(paths)
+    monkeypatch.setattr(queues.Queues, "stalls", lambda self, now: [(Stall("20261203000001", "Alpha", "code", "doing", "2026-12-22T10:00:00+11:00", 7200.0, 600.0, 2), found._find("000001"))])
+    return found
+
+
+def test_112945_a_missing_fill_setting_mails_coord_code_and_the_pass_still_flags_a_stall(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch, mail: list[tuple[str, str, str]]) -> None:
     paths.controls.write_text(FIXTURE_CONTROLS.replace("act-per-pass = 3\n", ""), encoding="utf-8")
     write_item(paths.backlog, "20261203000001", "Alpha", "bug, arch, code-doing")
-    load(paths).flag_settings()
+    one_stall(paths, monkeypatch)
+    monkeypatch.setattr(queues.Queues, "flag_agents", lambda self, budget=None: [])
+    run(paths, "stalls")
     assert "arch/coord-code" in [address for address, _, _ in mail]
     assert any("act-per-pass" in body for _, _, body in mail)
+    assert any(subject == "000001 stalled in code-doing" for _, subject, _ in mail)
+
+
+def test_a_notice_held_back_for_want_of_budget_is_neither_recorded_nor_owed_and_goes_next_pass(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch) -> None:
+    found = one_stall(paths, monkeypatch)
+    monkeypatch.setattr(queues, "send_mail", lambda *args, **kwargs: pytest.fail("no send without budget"))
+    assert found.flag_stalls(datetime.now().astimezone(), queues.MailBudget(left=0.0, each=10.0)) == []
+    assert not (paths.out / queues.STALLS_FILE).exists()
+    sent: list[str] = []
+    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, **kwargs: sent.append(subject) or True)
+    assert found.flag_stalls(datetime.now().astimezone(), queues.MailBudget(left=30.0, each=10.0)) == []
+    assert len(sent) == 1 and (paths.out / queues.STALLS_FILE).exists()
+
+
+def test_a_send_that_times_out_is_reported_owed_and_not_recorded(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch) -> None:
+    found = one_stall(paths, monkeypatch)
+    monkeypatch.setattr(queues, "send_mail", lambda *args, **kwargs: False)
+    lines = found.flag_stalls(datetime.now().astimezone(), queues.MailBudget(left=30.0, each=10.0))
+    assert len(lines) == 1 and queues.MAIL_OWED in lines[0] and not (paths.out / queues.STALLS_FILE).exists()
+
+
+def test_each_stale_loop_file_sends_one_down_mail_per_outage(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch) -> None:
+    paths.out.mkdir(parents=True, exist_ok=True)
+    old = (datetime.now().astimezone() - timedelta(minutes=10)).isoformat(timespec="seconds")
+    for name in ("board.json", "stalls.json"):
+        (paths.out / name).write_text(f'{{"time": "{old}"}}', encoding="utf-8")
+    sent: list[str] = []
+    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, **kwargs: sent.append(subject) or True)
+    load(paths).catch_up()
+    load(paths).catch_up()
+    assert sorted(sent) == [f"the board loop is down since {datetime.fromisoformat(old):%H:%M}", f"the stalls loop is down since {datetime.fromisoformat(old):%H:%M}"]
+
+
+def test_a_light_heartbeat_keeps_the_files_told(paths: queues.Paths) -> None:
+    paths.out.mkdir(parents=True, exist_ok=True)
+    (paths.out / "board.json").write_text('{"time": "2026-12-22T10:00:00+11:00", "told": "2026-12-22T10:00:00+11:00"}', encoding="utf-8")
+    queues.Heartbeat.light(load(paths), "board.json", queues.time.monotonic())
+    beat = queues.Heartbeat.from_path(paths.out / "board.json")
+    assert beat.told == "2026-12-22T10:00:00+11:00" and beat.time != beat.told
+
+
+def test_each_loop_beats_in_its_own_file_and_down_names_the_stale_one(paths: queues.Paths) -> None:
+    out = paths.out
+    out.mkdir(parents=True, exist_ok=True)
+    assert queues.loops_down(out) is None  # no file yet: not down
+    old = (datetime.now().astimezone() - timedelta(minutes=10)).isoformat(timespec="seconds")
+    (out / "board.json").write_text(f'{{"time": "{old}"}}', encoding="utf-8")
+    (out / "stalls.json").write_text(f'{{"time": "{datetime.now().astimezone().isoformat(timespec="seconds")}"}}', encoding="utf-8")
+    found = queues.loops_down(out)
+    assert found is not None and found[0] == "board"
+
+
+def test_an_agent_flag_held_back_for_want_of_budget_is_neither_recorded_nor_owed_and_goes_next_pass(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch) -> None:
+    paths.out.mkdir(parents=True, exist_ok=True)
+    found = load(paths)
+    monkeypatch.setattr(queues.Queues, "flagged_agents", lambda self: [("some-agent", found._find("000001"), "code")])
+    monkeypatch.setattr(queues, "send_mail", lambda *args, **kwargs: pytest.fail("no send without budget"))
+    assert found.flag_agents(queues.MailBudget(left=0.0, each=10.0)) == []
+    assert not (paths.out / queues.FLAGS_FILE).exists()
+    sent: list[str] = []
+    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, **kwargs: sent.append(subject) or True)
+    assert found.flag_agents(queues.MailBudget(left=30.0, each=10.0)) == []
+    assert len(sent) == 1 and (paths.out / queues.FLAGS_FILE).exists()
 
 
 def test_a_stage_without_act_after_is_an_error_naming_section_key_and_file(paths: queues.Paths) -> None:
@@ -4928,7 +5261,7 @@ def test_to_path_keeps_an_unknown_top_level_section(tmp_path: Path) -> None:
     target.write_text(FIXTURE_CONTROLS + "\n[later]\nkey = \"v\"\n", encoding="utf-8")
     queues.Controls.from_path(target).to_path(target)
     again = queues.Controls.from_path(target)
-    assert again.other == {"fill": {"act-per-pass": 3}, "later": {"key": "v"}}
+    assert again.other == {"board": {"floor": 55, "heat-every": 60}, "fill": {"act-per-pass": 3}, "later": {"key": "v"}} and again.stalls["mail-budget"] == 30
 
 
 def test_a_missing_setting_is_mailed_to_coord_code_once_per_stay(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -4953,7 +5286,7 @@ def test_a_failed_setting_mail_is_owed_and_not_recorded(paths: queues.Paths, mon
     paths.out.mkdir(parents=True, exist_ok=True)
     paths.controls.write_text(FIXTURE_CONTROLS.split("[fill]")[0], encoding="utf-8")
     monkeypatch.setattr(queues, "send_mail", lambda *args, **kwargs: False)
-    lines = load(paths).flag_settings()
+    lines = load(paths).flag_settings(queues.MailBudget(left=30.0, each=10.0))
     assert len(lines) == 1 and queues.MAIL_OWED in lines[0] and not (paths.out / queues.STALLS_FILE).exists()
 
 
@@ -4974,3 +5307,36 @@ def test_an_item_left_in_done_is_told_to_the_coordinator_after_tell_after(paths:
     assert Stall("20261203000009", "Stuck", "review-code", "done", "x", 1800.0, 0.0, 2).describe().endswith("not moved on")
 
 
+def test_a_move_retires_agents_only_after_the_lock_is_released(paths: queues.Paths, fake: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    144956: retiring runs subprocesses that can take minutes, so the lock must be free by then.
+    """
+    monkeypatch.setattr(queues, "RETIRE_AFTER_MOVE", True)
+    held: list[bool] = []
+
+    def microspaces(root):
+        held.append(paths.out / queues.LOCK_FILE in queues.HELD)
+        return {"macs": root / "macs"}
+
+    monkeypatch.setattr(queues.queue_retire, "microspaces", microspaces)
+    monkeypatch.setattr(queues.queue_retire, "retire_item", lambda *args, **kwargs: ["archived: bli-000002-analyst"])
+    out = load(paths).move("000002", "review-code")
+    assert held == [False]
+    assert out.endswith("\narchived: bli-000002-analyst")
+
+
+def test_a_failed_write_leaves_no_retire_for_the_next_write(paths: queues.Paths, fake: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    150221: a retire deferred by a write that then raises must not run in the next write.
+    """
+    monkeypatch.setattr(queues, "RETIRE_AFTER_MOVE", True)
+    monkeypatch.setattr(queues.queue_retire, "microspaces", lambda root: {})
+    monkeypatch.setattr(queues.queue_retire, "retire_item", lambda *args, **kwargs: ["archived: late"])
+
+    def broken(self):
+        raise RuntimeError("settle failed")
+
+    monkeypatch.setattr(queues.Queues, "settle", broken)
+    with pytest.raises(RuntimeError):
+        load(paths).move("000002", "review-code")
+    assert queues.DEFERRED == []

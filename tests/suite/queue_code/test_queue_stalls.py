@@ -12,7 +12,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "release" / "user" / "local-reported-scripts"))
 
 import _queue_stalls as stalls  # noqa: E402
-import _queues as queues  # noqa: E402
+import _queues as queues                  # noqa: E402
 from test_queues import load, mail, paths, run, write_item  # noqa: E402,F401
 
 
@@ -77,6 +77,21 @@ def test_an_item_in_doing_well_over_its_usual_is_flagged_to_its_worker_once(path
     assert load(paths).flag_stalls(now) == [] and len(mail) == 1
     rows = [json.loads(line) for line in (paths.out / queues.STALLS_FILE).read_text(encoding="utf-8").splitlines()]
     assert [(row["at"], row["level"], row["to"]) for row in rows] == [("code-doing", 1, "macs/bli-000002-engineer")]
+
+
+def test_190029_workers_reads_the_runs_one_lookup(paths: queues.Paths, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[Path] = []
+    monkeypatch.setattr("_queue_retire.microspaces", lambda root: seen.append(root) or {"macs": root / "macs"})
+    monkeypatch.setattr("_queue_retire.item_agents", lambda item, root, roles=None: [])
+    seed(paths)
+    now = datetime.now().astimezone()
+    stalls.workers(load(paths), now)
+    assert len(seen) == 1  # a doing item past the grace period: workers does reach the lookup
+    loaded = load(paths)
+    loaded.microspaces()
+    stalls.workers(loaded, now)
+    stalls.workers(loaded.reloaded(), now)
+    assert len(seen) == 2
 
 
 def test_an_item_far_over_its_usual_goes_to_the_stages_coordinator(paths: queues.Paths, mail: list[tuple[str, str, str]]) -> None:

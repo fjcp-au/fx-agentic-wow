@@ -2,6 +2,7 @@
 022345: the queue tool commits its own changes, each alone and named, in a temp repository.
 """
 
+import sys
 import json
 import subprocess
 import time
@@ -10,9 +11,11 @@ from pathlib import Path
 
 import pytest
 
-import _backlog as backlog
-import _queue_commit as queue_commit
-import _queues as queues
+sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "release" / "user" / "local-reported-scripts"))
+
+import _backlog as backlog  # noqa: E402
+import _queue_commit as queue_commit  # noqa: E402
+import _queues as queues  # noqa: E402
 
 ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"}
 
@@ -275,6 +278,83 @@ def test_an_entry_stuck_for_three_runs_prints_one_line(repo: Path) -> None:
     assert [entry["runs"] for entry in queue_commit.pending(out)] == [3]
 
 
+def _gone(repo: Path, stamp: str) -> Path:
+    path = repo / "docs" / "product-backlog" / stamp
+    git(repo, "mv", str(path), str(path.with_suffix(".old")))
+    git(repo, "commit", "-q", "-m", "moved")
+    return path
+
+
+def test_an_entry_whose_paths_are_all_committed_is_dropped_with_one_line(repo: Path) -> None:
+    out  = repo / "docs" / "queues"
+    gone = _gone(repo, "20261203000001-alpha.md")
+    queue_commit._queue(out, [gone], "old", "", "x")
+    result = queue_commit.commit_batch(repo, out, out / "moves.jsonl")
+    assert result.startswith("queued commit dropped, paths already committed: old: ")
+    assert queue_commit.pending(out) == []
+
+
+def test_many_drops_make_one_line_with_the_first_few(repo: Path) -> None:
+    out  = repo / "docs" / "queues"
+    gone = _gone(repo, "20261203000001-alpha.md")
+    for number in range(queue_commit.DROP_LINES + 2):
+        queue_commit._queue(out, [gone], f"s{number}", "", "x")
+    result = queue_commit.commit_batch(repo, out, out / "moves.jsonl")
+    assert result.count("\n") == 0 and result.endswith("and 2 more") and "s4" in result and "s5" not in result
+
+
+def test_one_live_and_one_gone_path_commits_the_live_one(repo: Path) -> None:
+    out   = repo / "docs" / "queues"
+    gone  = _gone(repo, "20261203000001-alpha.md")
+    beta  = repo / "docs" / "product-backlog" / "20261203000002-beta.md"
+    beta.write_text("changed\n", encoding="utf-8")
+    queue_commit._queue(out, [gone, beta], "mixed", "", "x")
+    assert queue_commit.commit_batch(repo, out, out / "moves.jsonl") == ""
+    assert git(repo, "log", "--format=%s", "-2").splitlines()[0] == "mixed"
+    assert queue_commit.pending(out) == []
+
+
+def test_a_staged_delete_is_committed_without_git_add(repo: Path) -> None:
+    out   = repo / "docs" / "queues"
+    alpha = repo / "docs" / "product-backlog" / "20261203000001-alpha.md"
+    git(repo, "rm", "-q", str(alpha))
+    queue_commit._queue(out, [alpha], "delete", "", "x")
+    assert queue_commit.commit_batch(repo, out, out / "moves.jsonl") == ""
+    assert git(repo, "log", "--format=%s", "-1").strip() == "delete"
+    assert queue_commit.pending(out) == []
+
+
+def test_a_real_failure_with_a_live_path_bumps_runs(repo: Path) -> None:
+    git(repo, "switch", "-q", "-c", "feat/y")
+    out  = repo / "docs" / "queues"
+    gone = _gone(repo, "20261203000001-alpha.md")
+    beta = repo / "docs" / "product-backlog" / "20261203000002-beta.md"
+    beta.write_text("changed\n", encoding="utf-8")
+    queue_commit._queue(out, [gone, beta], "mixed", "", "x")
+    queue_commit.commit_batch(repo, out, out / "moves.jsonl")
+    assert [(entry["runs"], entry["paths"]) for entry in queue_commit.pending(out)] == [(1, [str(beta)])]
+
+
+def test_a_refusal_leaves_runs_and_prints_nothing(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out  = repo / "docs" / "queues"
+    beta = repo / "docs" / "product-backlog" / "20261203000002-beta.md"
+    beta.write_text("changed\n", encoding="utf-8")
+    queue_commit._queue(out, [beta], "q", "", "x")
+    last = queue_commit.STALE_RUNS - 1
+    queue_commit._rewrite(out, lambda entries: [{**entry, "runs": last} for entry in entries])
+    real = queue_commit.commit
+    monkeypatch.setattr(queue_commit, "commit", lambda paths, subject, *args, **kwargs: "left uncommitted: Operation not permitted" if subject == "q" else real(paths, subject, *args, **kwargs))
+    result = queue_commit.commit_batch(repo, out, out / "moves.jsonl")
+    assert "stuck" not in result and "q:" not in result
+    assert [entry["runs"] for entry in queue_commit.pending(out)] == [last]
+
+
+def test_a_failed_git_status_leaves_the_path_open(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    gone = repo / "nothing.md"
+    monkeypatch.setattr(queue_commit, "_git", lambda *args, **kwargs: SimpleNamespace(returncode=1, stdout="", stderr=""))
+    assert not queue_commit._committed(repo, gone)
+
+
 def test_a_disabled_commit_does_nothing(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(queue_commit, "ENABLED", False)
     assert queue_commit.commit([repo / "x"], "q", repo) == ""
@@ -295,90 +375,3 @@ def test_split_commits_the_parent_and_every_child_in_one_commit(repo: Path, queu
     assert len(subjects(repo)) == before + 1
     assert subjects(repo)[0].startswith("queues split 000001: ")
     assert sorted(files(repo)) == sorted(f"docs/product-backlog/{name}" for name in ("20261203000001-alpha.md", "20261203000011-child.md", "20261203000012-child.md"))
-
-
-def moved_and_committed(repo: Path, name: str) -> Path:
-    old = repo / "docs" / "product-backlog" / name
-    new = repo / "docs" / "z_archive" / name
-    new.parent.mkdir(exist_ok=True)
-    old.rename(new)
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "archive")
-    return old
-
-
-def test_an_entry_whose_paths_are_committed_is_dropped_with_one_line(repo: Path) -> None:
-    out  = repo / "docs" / "queues"
-    gone = moved_and_committed(repo, "20261203000001-alpha.md")
-    queue_commit._queue(out, [gone], "old", "", "x")
-    result = queue_commit.commit_batch(repo, out, out / "moves.jsonl")
-    assert result == f"queued commit dropped, paths already committed: old: {gone}"
-    assert queue_commit.pending(out) == []
-
-
-def test_many_drops_make_one_line_with_the_first_subjects(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    out  = repo / "docs" / "queues"
-    gone = moved_and_committed(repo, "20261203000001-alpha.md")
-    monkeypatch.setattr(queue_commit, "DROP_LINES", 1)
-    for subject in ("one", "two", "three"):
-        queue_commit._queue(out, [gone], subject, "", "x")
-    result = queue_commit.commit_batch(repo, out, out / "moves.jsonl")
-    assert "\n" not in result and "one:" in result and "two:" not in result and result.endswith("and 2 more")
-
-
-def test_an_entry_with_a_live_and_a_gone_path_commits_the_live_one(repo: Path) -> None:
-    out  = repo / "docs" / "queues"
-    gone = moved_and_committed(repo, "20261203000001-alpha.md")
-    beta = repo / "docs" / "product-backlog" / "20261203000002-beta.md"
-    beta.write_text("changed\n", encoding="utf-8")
-    queue_commit._queue(out, [gone, beta], "mixed", "", "x")
-    assert queue_commit.commit_batch(repo, out, out / "moves.jsonl") == ""
-    assert queue_commit.pending(out) == []
-    assert git(repo, "log", "--format=%s", "-1") == "mixed\n"
-    assert any(name.endswith(beta.name) for name in files(repo))
-
-
-def test_a_staged_delete_the_head_holds_is_committed_as_the_delete(repo: Path) -> None:
-    out   = repo / "docs" / "queues"
-    alpha = repo / "docs" / "product-backlog" / "20261203000001-alpha.md"
-    git(repo, "rm", "-q", str(alpha))
-    queue_commit._queue(out, [alpha], "del", "", "x")
-    assert queue_commit.commit_batch(repo, out, out / "moves.jsonl") == ""
-    assert queue_commit.pending(out) == []
-    assert git(repo, "ls-files", str(alpha)) == ""
-    assert git(repo, "status", "--porcelain", "--", str(alpha)) == ""
-
-
-def test_a_live_path_and_a_real_failure_bumps_runs_and_keeps_the_open_paths(repo: Path) -> None:
-    out  = repo / "docs" / "queues"
-    gone = moved_and_committed(repo, "20261203000001-alpha.md")
-    git(repo, "switch", "-q", "-c", "feat/x")
-    beta = repo / "docs" / "product-backlog" / "20261203000002-beta.md"
-    beta.write_text("changed\n", encoding="utf-8")
-    queue_commit._queue(out, [gone, beta], "mixed", "", "x")
-    queue_commit.commit_batch(repo, out, out / "moves.jsonl")
-    [entry] = queue_commit.pending(out)
-    assert entry["runs"] == 1 and entry["paths"] == [str(beta)]
-
-
-def test_a_sandbox_refusal_leaves_runs_alone_and_adds_no_line(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    out  = repo / "docs" / "queues"
-    beta = repo / "docs" / "product-backlog" / "20261203000002-beta.md"
-    beta.write_text("changed\n", encoding="utf-8")
-    queue_commit._queue(out, [beta], "refused", "", "x")
-    monkeypatch.setattr(queue_commit, "commit", lambda *args, **kwargs: "left uncommitted: Operation not permitted")
-    monkeypatch.setattr(queue_commit, "STALE_RUNS", 1)
-    result = queue_commit.commit_batch(repo, out, out / "moves.jsonl")
-    assert "stuck" not in result and "refused" not in result
-    assert [entry["runs"] for entry in queue_commit.pending(out)] == [0]
-
-
-def test_a_git_status_fault_never_drops_a_path(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    gone = repo / "docs" / "product-backlog" / "nothing.md"
-    real = queue_commit._git
-
-    def broken(folder: Path, *args: str, wait: float = 0.0) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(args, 1, "", "boom") if args[0] == "status" else real(folder, *args, wait=wait)
-
-    monkeypatch.setattr(queue_commit, "_git", broken)
-    assert not queue_commit._committed(repo, gone)

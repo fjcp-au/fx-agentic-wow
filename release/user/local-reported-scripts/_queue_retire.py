@@ -15,6 +15,8 @@ from pathlib         import Path
 type AgentName = str
 type Run       = Callable[..., subprocess.CompletedProcess[str]]
 
+PACKAGE_SUFFIX = ".agent"  # a test seam: the sandbox refuses to create *.agent, so tests set it to ".pkg"
+
 PLAIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9+._-]*")
 ITEM_ID    = re.compile(r"\d{6}")
 TIMEOUT    = 50
@@ -135,11 +137,11 @@ def package_path(root: Path, name: AgentName) -> Path:
     """
     The package of `name`: the first of `package_folders` that holds it, else where a new one is made, in `agents/`.
     """
-    return next((path for folder in package_folders(root) if (path := folder / f"{name}.agent").is_dir()), root / "agents" / f"{name}.agent")
+    return next((path for folder in package_folders(root) if (path := folder / f"{name}{PACKAGE_SUFFIX}").is_dir()), root / "agents" / f"{name}{PACKAGE_SUFFIX}")
 
 
 def item_agents(item: str, root: Path, roles: Sequence[str] | None = None) -> list[AgentName]:
-    names = sorted({package.name.removesuffix(".agent") for folder in package_folders(root) for package in folder.glob(f"bli-{item}-*.agent")})
+    names = sorted({package.name.removesuffix(PACKAGE_SUFFIX) for folder in package_folders(root) for package in folder.glob(f"bli-{item}-*{PACKAGE_SUFFIX}")})
     return [name for name in names if roles is None or is_role(name, item, roles)]
 
 
@@ -337,7 +339,7 @@ def holds_conversation(folder: Path) -> bool:
     for each in entries:
         if each.is_symlink() or not each.is_dir() or each.name in SKIPPED:
             continue
-        if each.name == "conversation" and folder.name.endswith(".agent") or holds_conversation(each):
+        if each.name == "conversation" and folder.name.endswith(PACKAGE_SUFFIX) or holds_conversation(each):
             return True
     return False
 

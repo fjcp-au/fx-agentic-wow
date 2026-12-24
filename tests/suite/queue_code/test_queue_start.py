@@ -2,11 +2,11 @@
 Tests for queue_start (once the worker-start script), against a stand-in maha on loopback that answers as maha's protocol.md says `queue-start` does (024738): only the Keychain call is replaced.
 """
 
+import sys
 import json
 import runpy
 import select
 import socket
-import sys
 import subprocess
 import threading
 import time

@@ -97,7 +97,7 @@ def parser() -> argparse.ArgumentParser:
 
 def order_tags(tags: Iterable[Tag]) -> list[Tag]:
     """
-    Kind, ux, ui, small, bundle, crossing, by-hand, repos, wave, pause, stages in order, then the rest as they came.
+    Kind, ux, ui, small, no-build, bundle, crossing, by-hand, repos, wave, pause, stages in order, then the rest as they came.
     """
     tags   = list(dict.fromkeys(tags))
     ranked = (*KINDS, *LOOKS, SMALL, NO_BUILD, BUNDLE, CROSSING, BY_HAND, *REPOS, *WAVES, PAUSE)
@@ -143,7 +143,10 @@ def file_with_pbl(folder: Path, *args: str) -> Path:
         done = subprocess.run(["pbl-tools", "new", "--backlog", str(folder), *args], capture_output=True, text=True, check=False)
         if done.returncode or not done.stdout.strip():
             raise BacklogError(f"pbl-tools failed to file the item: {(done.stderr or done.stdout).strip()}")
-        path = _free_stamp(folder, Path(done.stdout.strip().splitlines()[-1]))
+        made = Path(done.stdout.strip().splitlines()[-1])
+        if made.is_symlink() or not made.is_file() or made.resolve().parent != folder.resolve():
+            raise BacklogError(f"pbl-tools printed {made}, which is not a regular file directly in the backlog")
+        path = _free_stamp(folder, made)
         touch(path)
         return path
 
@@ -157,7 +160,7 @@ def _free_stamp(folder: Path, path: Path) -> Path:
         index = folder / "_index.md"
         if index.exists():
             kept = [line for line in index.read_text(encoding="utf-8").splitlines(keepends=True) if f"[[{path.stem}]]" not in line]
-            index.write_text("".join(kept), encoding="utf-8")
+            write_nofollow(index, "".join(kept))
         raise BacklogError(f"pbl-tools gave a stamp that is no time ({path.name[:14]}): the item was removed, file it again") from None
     while f"{stamp:%H%M%S}" in taken:
         stamp += timedelta(seconds=1)
@@ -167,7 +170,7 @@ def _free_stamp(folder: Path, path: Path) -> Path:
     path.rename(moved)
     index = folder / "_index.md"
     if index.exists():
-        index.write_text(index.read_text(encoding="utf-8").replace(f"[[{path.stem}]]", f"[[{moved.stem}]]"), encoding="utf-8")
+        write_nofollow(index, index.read_text(encoding="utf-8").replace(f"[[{path.stem}]]", f"[[{moved.stem}]]"))
     return moved
 
 
@@ -446,8 +449,44 @@ class TablePage:
         write_page(self.path, self.to_markdown())
 
 
+def write_nofollow(path: Path, text: str, *, append: bool = False, exclusive: bool = False) -> None:
+    """
+    Write a file without following a link at its name, and only if it is a regular file (changed from arch's copy, for the unsandboxed script)
+    """
+    import os, stat
+    flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | (os.O_APPEND if append else os.O_EXCL if exclusive else os.O_TRUNC)
+    fd    = os.open(path, flags, 0o644)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{path} is not a regular file")
+        os.write(fd, text.encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
+def open_nofollow(path: Path, flags: int) -> int:
+    """
+    Open a file without following a link at its name, and only if it is a regular file; the descriptor is the caller's to close (074112: what the board's fill pass opens)
+    """
+    import os, stat
+    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)  # NONBLOCK: a planted FIFO is refused below, never waited on
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError(f"{path} is not a regular file")
+    return fd
+
+
+def read_nofollow(path: Path) -> str:
+    """
+    Read a regular file without following a link at its name; OSError if it is a link or not a file
+    """
+    import os
+    with os.fdopen(open_nofollow(path, os.O_RDONLY), encoding="utf-8") as handle:
+        return handle.read()
+
+
 def write_page(path: Path, markdown: str) -> None:
-    path.write_text(markdown, encoding="utf-8")
+    write_nofollow(path, markdown)
     html = path.with_suffix(".html")
     subprocess.run(["markdown-tools", "format", "-i", str(path), "-w"], check=True)
     subprocess.run(["markdown-tools", "convert", "-i", str(path), "-o", str(html), "-k"], check=True)

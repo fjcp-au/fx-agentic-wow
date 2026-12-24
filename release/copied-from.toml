@@ -231,11 +231,6 @@ source = "fx-agents-arch/scripts/backlog-html.py"
 commit = "927e77b67"
 
 [[file]]
-path = "release/board/scripts/backlog.py"
-source = "fx-agents-arch/scripts/backlog.py"
-commit = "927e77b67"
-
-[[file]]
 path = "release/board/scripts/build_chart.py"
 source = "fx-agents-arch/scripts/build_chart.py"
 commit = "927e77b67"
@@ -276,16 +271,6 @@ source = "fx-agents-arch/scripts/queue_commit.py"
 commit = "927e77b67"
 
 [[file]]
-path = "release/board/scripts/queue_experiments.py"
-source = "fx-agents-arch/scripts/queue_experiments.py"
-commit = "927e77b67"
-
-[[file]]
-path = "release/board/scripts/queue_fill.py"
-source = "fx-agents-arch/scripts/queue_fill.py"
-commit = "927e77b67"
-
-[[file]]
 path = "release/board/scripts/queue_measures.py"
 source = "fx-agents-arch/scripts/queue_measures.py"
 commit = "927e77b67"
@@ -301,18 +286,8 @@ source = "fx-agents-arch/scripts/queue_stalls.py"
 commit = "927e77b67"
 
 [[file]]
-path = "release/board/scripts/queue_start.py"
-source = "fx-agents-arch/scripts/queue_start.py"
-commit = "927e77b67"
-
-[[file]]
 path = "release/board/scripts/queue_work.py"
 source = "fx-agents-arch/scripts/queue_work.py"
-commit = "927e77b67"
-
-[[file]]
-path = "release/board/scripts/queues.py"
-source = "fx-agents-arch/scripts/queues.py"
 commit = "927e77b67"
 
 [[file]]
@@ -451,23 +426,8 @@ source = "fx-microskills/local-reported-scripts/_queue_archive.py"
 commit = "b05d7af16"
 
 [[file]]
-path = "release/user/local-reported-scripts/_queue_check.py"
-source = "fx-microskills/local-reported-scripts/_queue_check.py"
-commit = "b05d7af16"
-
-[[file]]
 path = "release/user/local-reported-scripts/_queue_commit.py"
 source = "fx-microskills/local-reported-scripts/_queue_commit.py"
-commit = "b05d7af16"
-
-[[file]]
-path = "release/user/local-reported-scripts/_queue_experiments.py"
-source = "fx-microskills/local-reported-scripts/_queue_experiments.py"
-commit = "b05d7af16"
-
-[[file]]
-path = "release/user/local-reported-scripts/_queue_fill.py"
-source = "fx-microskills/local-reported-scripts/_queue_fill.py"
 commit = "b05d7af16"
 
 [[file]]
@@ -476,33 +436,8 @@ source = "fx-microskills/local-reported-scripts/_queue_measures.py"
 commit = "b05d7af16"
 
 [[file]]
-path = "release/user/local-reported-scripts/_queue_retire.py"
-source = "fx-microskills/local-reported-scripts/_queue_retire.py"
-commit = "b05d7af16"
-
-[[file]]
-path = "release/user/local-reported-scripts/_queue_stalls.py"
-source = "fx-microskills/local-reported-scripts/_queue_stalls.py"
-commit = "b05d7af16"
-
-[[file]]
-path = "release/user/local-reported-scripts/_queue_start.py"
-source = "fx-microskills/local-reported-scripts/_queue_start.py"
-commit = "b05d7af16"
-
-[[file]]
-path = "release/user/local-reported-scripts/_queue_watch.py"
-source = "fx-microskills/local-reported-scripts/_queue_watch.py"
-commit = "b05d7af16"
-
-[[file]]
 path = "release/user/local-reported-scripts/_queue_work.py"
 source = "fx-microskills/local-reported-scripts/_queue_work.py"
-commit = "b05d7af16"
-
-[[file]]
-path = "release/user/local-reported-scripts/_queues.py"
-source = "fx-microskills/local-reported-scripts/_queues.py"
 commit = "b05d7af16"
 
 [[file]]
@@ -879,7 +814,7 @@ paths = ["release/board/scripts/tools/staffing-estimate/staffing_estimate.py", "
 note  = "a hard-coded home path replaced by Path.home() or an example path"
 
 [[left-out]]
-paths = ["every role MEMORY.md (live, written by agents)", "gate and whipcracker roles (empty)", "the harness halves of the split files (they stay in misk)", "the queue copy made one with arch's (release/user/local-reported-scripts and release/board/scripts still both hold one)"]
+paths = ["every role MEMORY.md (live, written by agents)", "gate and whipcracker roles (empty)", "the harness halves of the split files (they stay in misk)"]
 
 [[edited]]
 paths = ["release/board/roles/designer/AGENTS.md", "release/board/roles/leadarch/AGENTS.md"]
@@ -934,3 +869,59 @@ sha256  = ["4d4dc987fd4c2857ecc01e6873dcf6c6ded5855f3ebc54034ca3adc029658da2", "
 part    = "release/user/rules/ways-of-working-rules.md"
 taken   = ["Documentation", "General guidance", "Plain words, and few of them", "Keep your context lean", "Clear your context at an item's end", "Show your progress", "Do it yourself", "Approvals and repeated jobs: is it a script?", "When the logs can't tell you, improve them", "Formatting chat replies", "Language and terminology", "Why you're hearing this (AGENTS.local.md)"]
 left    = "Your name, About the human, Your actions are audited, The emergency provider, Dates and times (a machine's own zone), Macromail: they describe the harness or one person and stay at the user level"
+
+[[merged]]
+path    = "release/user/local-reported-scripts/_queues.py"
+sources = ["fx-agents-arch/scripts/queues.py", "fx-microskills/local-reported-scripts/_queues.py"]
+sha256  = ["a76aa92bc1a69b667762dd8505eedca152f2b0fbeff9c64cea630f908b1a9b44", "c2d4ccc9ecee41dca0af0c3bc57cf55f3b166fc03633655dd15314005bf9bbb2"]
+commits = ["arch edb40349f", "misk 709d336"]
+
+[[merged]]
+path    = "release/user/local-reported-scripts/_queue_check.py"
+sources = ["fx-agents-arch/scripts/queue_check.py", "fx-microskills/local-reported-scripts/_queue_check.py"]
+sha256  = ["867af6c9bdfc5aa4bb31cea39777314a90b85099f5bcd2a79303d623e64df976", "5c1e34d1a8d37050c91afba6618c804c5383f1a6e573c9da081caef410fc6d3c"]
+commits = ["arch edb40349f", "misk 709d336"]
+
+[[merged]]
+path    = "release/user/local-reported-scripts/_queue_experiments.py"
+sources = ["fx-agents-arch/scripts/queue_experiments.py", "fx-microskills/local-reported-scripts/_queue_experiments.py"]
+sha256  = ["ec52f6e5404f6546ca6f5d442880099948674f3cccc0450f9cff17b5b4c65e13", "6e9b94e7de4d37c39d0a9ecc32b3214d55ecb48a154ef6211fbb096ae60f7621"]
+commits = ["arch edb40349f", "misk 709d336"]
+
+[[merged]]
+path    = "release/user/local-reported-scripts/_queue_fill.py"
+sources = ["fx-agents-arch/scripts/queue_fill.py", "fx-microskills/local-reported-scripts/_queue_fill.py"]
+sha256  = ["cd2698199c68943999fab1b470c05e43ff0155cc1cbe377195f000bbc59a8940", "9b4373816dce24422c04c2193e00a343b61c3edfef13d12163274a243081c650"]
+commits = ["arch edb40349f", "misk 709d336"]
+
+[[merged]]
+path    = "release/user/local-reported-scripts/_queue_retire.py"
+sources = ["fx-agents-arch/scripts/queue_retire.py", "fx-microskills/local-reported-scripts/_queue_retire.py"]
+sha256  = ["2abfee6f605f0798e52b4ac3dfda9cb0a730812926e4567c0a16bd91b5899f42", "793c5b2665d23db8376b1c55b138ea0b54f8a4c267ab57fe4e5212956269ebfc"]
+commits = ["arch edb40349f", "misk 709d336"]
+
+[[merged]]
+path    = "release/user/local-reported-scripts/_queue_stalls.py"
+sources = ["fx-agents-arch/scripts/queue_stalls.py", "fx-microskills/local-reported-scripts/_queue_stalls.py"]
+sha256  = ["3ac3324ef95802a8014ab4a9df41bbdc8243ff70e83990890d2e98da7f269841", "842a84e76364ed0c9b2496b47a575de31b3b2e51401f92a688abc769927cab9d"]
+commits = ["arch edb40349f", "misk 709d336"]
+
+[[merged]]
+path    = "release/user/local-reported-scripts/_queue_start.py"
+sources = ["fx-agents-arch/scripts/queue_start.py", "fx-microskills/local-reported-scripts/_queue_start.py"]
+sha256  = ["beabf11b981b12347000496193e0b8dc4ea866c93e0437537fc33ef2b7ed28a6", "0ef1e3ac7d624760c596e7b9df429e39648d84af4d2bd6463161a0ed6c03a517"]
+commits = ["arch edb40349f", "misk 709d336"]
+
+[[merged]]
+path    = "release/user/local-reported-scripts/_queue_board.py"
+sources = ["fx-agents-arch/scripts/queue_board.py"]
+sha256  = ["56a3601c4264000e5a5913e6b64dde6eb5729d975ac67a8a7b820a22df873015"]
+commits = ["arch edb40349f"]
+
+[[generated]]
+paths  = ["release/board/scripts/backlog.py", "release/board/scripts/queue_experiments.py", "release/board/scripts/queue_fill.py", "release/board/scripts/queue_start.py", "release/board/scripts/queues.py"]
+from   = "release/user/local-reported-scripts (the merged copy), written by scripts/sync-board.py: the board's own module names, and ROOT, DRAWS and DOCS taken from arch's scripts/ and docs/"
+
+[[edited]]
+paths = ["release/user/local-reported-scripts/_queues.py", "release/user/local-reported-scripts/_queue_check.py", "release/user/local-reported-scripts/_queue_experiments.py", "release/user/local-reported-scripts/_queue_fill.py", "release/user/local-reported-scripts/_queue_retire.py", "release/user/local-reported-scripts/_queue_stalls.py", "release/user/local-reported-scripts/_queue_start.py", "release/user/local-reported-scripts/_queue_board.py"]
+note  = "one queue copy for both places: arch's file (the later work) with misk's no-follow hardening and DRAWS grafted in; the red alert log step is left out (arch-internal); the watch command is gone (112554)"

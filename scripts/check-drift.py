@@ -43,6 +43,8 @@ def drift(record: dict, suite: Path, root: Path) -> list[str]:
     out += [line for entry in record.get("tree", []) if (line := moved(entry, suite))]
     out += [line for entry in record.get("tree", []) for line in names(entry, suite, root)]
     out += [line for entry in record.get("split", []) if (line := changed(suite / entry["source"], entry["sha256"], entry["part"]))]
+    for entry in record.get("merged", []):
+        out += [line for source, sha in zip(entry["sources"], entry["sha256"], strict=True) if (line := changed(suite / source, sha, entry["path"]))]
     for entry in record.get("sections", []):
         for source, sha in zip(entry["sources"], entry["sha256"], strict=True):
             if line := changed(config_path(source), sha, entry["part"]):

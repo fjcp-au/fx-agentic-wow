@@ -7,24 +7,22 @@ from pathlib import Path
 
 import pytest
 
-
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "release" / "user" / "local-reported-scripts"))
 
-import _queues as queues       # noqa: E402
-import _queue_check as queue_check  # noqa: E402
+import _queue_check as queue_check       # noqa: E402
+import _queues as queues            # noqa: E402
 import test_queue_check  # noqa: E402
 from test_queue_check import check, commit, repo  # noqa: E402,F401
-from test_queues import load, paths, real, run, switch, tags_of, write_item  # noqa: E402,F401
+from test_queues import fresh_repos, load, paths, real, run, switch, tags_of, write_item  # noqa: E402,F401
 
 ID = "000020"
 
 
-def git(repo: Path, *args: str) -> str:
+def git(repo: Path, *args: str) -> None:
     # 180426: repo logs are memoised per process, so a tag made mid-test needs a fresh read
     queue_check.repos_under.cache_clear()
-    result = test_queue_check.git(repo, *args)
+    test_queue_check.git(repo, *args)
     queue_check.repos_under.cache_clear()
-    return result
 
 
 @pytest.fixture(autouse=True)
@@ -228,7 +226,6 @@ def test_a_missing_install_section_reads_as_none_with_batch_on(paths: queues.Pat
 
 
 def test_the_advice_for_a_missing_install_section_says_open_for_none(paths: queues.Paths) -> None:
-    import _queue_check as queue_check
     paths.controls.write_text('[regression]\nopen-for = "ubermax"\nbatch = true\n', encoding="utf-8")
     [line] = [each for each in queue_check.Check(load(paths), [])._section_lines() if "[install]" in each]
     assert line.startswith("queues.toml has no [install] section: it reads as open") and 'open-for = "none", batch = true' in line and "closed" not in line

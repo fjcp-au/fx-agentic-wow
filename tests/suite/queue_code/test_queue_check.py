@@ -15,7 +15,6 @@ from pathlib  import Path
 
 import pytest
 
-
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "release" / "user" / "local-reported-scripts"))
 
 import _queue_check as queue_check  # noqa: E402
@@ -146,16 +145,17 @@ def test_a_done_item_that_is_not_waiting_on_felix_should_move_to_the_next_stage(
     assert not [each for each in check(paths) if each.startswith(("000012", "000013"))]
 
 
-def test_a_flagged_item_in_a_to_do_should_move_to_the_done_before_and_a_paused_one_rests_there(paths: queues.Paths) -> None:
+def test_a_flagged_item_in_a_to_do_should_move_to_the_done_before_and_a_paused_one_rests(paths: queues.Paths) -> None:
     write_item(paths.backlog, "20261203000016", "Flagged", "imp, code-todo, needs-human")
     write_item(paths.backlog, "20261203000017", "Paused", "imp, review-design-todo, pause")
     write_item(paths.backlog, "20261203000018", "First", "imp, analyse-todo, needs-human")
     write_item(paths.backlog, "20261203000019", "Held done", "imp, code-done, pause")
     lines = check(paths, held=True)
     [flagged] = [line for line in lines if line.startswith("000016")]
+    paused    = [line for line in lines if line.startswith("000017")]
     [first]   = [line for line in lines if line.startswith("000018")]
     assert "code-todo; held in a to do (waiting on the human)" in flagged and "move 000016 review-design-done" in flagged
-    assert not [line for line in lines if line.startswith("000017")]
+    assert not paused
     assert "move 000018 review-analysis-done" in first
     assert not [line for line in lines if line.startswith("000019")]
 
@@ -271,8 +271,8 @@ def test_an_unreadable_git_cache_is_ignored(paths: queues.Paths, repo: Path) -> 
         assert any("build-test-done" in line for line in check(paths, repo))
 
 
-def test_a_stale_board_means_the_watcher_stopped(paths: queues.Paths) -> None:
-    assert any(line.startswith("the watcher has stopped") for line in check(paths, ahead=timedelta(minutes=11)))
+def test_a_stale_board_means_the_board_loop_stopped(paths: queues.Paths) -> None:
+    assert any(line.startswith("the board loop has stopped") for line in check(paths, ahead=timedelta(minutes=11)))
 
 
 def test_a_missing_board_is_said(paths: queues.Paths) -> None:
@@ -551,12 +551,11 @@ def test_a_held_slot_moves_a_test_item_nowhere(paths: queues.Paths, repo: Path, 
     assert swept(paths) == []
 
 
-@pytest.mark.parametrize("stage", ["build-release"])
-def test_a_held_slot_moves_a_release_item_to_its_own_doing(paths: queues.Paths, repo: Path, moving: None, capsys: pytest.CaptureFixture[str], stage: str) -> None:
-    write_item(paths.backlog, "20261203000024", "Heavy", f"job, {stage}-todo")
+def test_a_held_slot_moves_a_release_item_to_its_own_doing(paths: queues.Paths, repo: Path, moving: None, capsys: pytest.CaptureFixture[str]) -> None:
+    write_item(paths.backlog, "20261203000024", "Heavy", "job, build-release-todo")
     paths.builds.write_text(json.dumps({"claims": [{"item": "000024", "state": "held"}]}), encoding="utf-8")
     sweep(paths, repo, capsys)
-    assert swept(paths) == [("000024", f"{stage}-todo", f"{stage}-doing")]
+    assert swept(paths) == [("000024", "build-release-todo", "build-release-doing")]
 
 
 def test_a_held_slot_kept_from_before_a_send_back_moves_nothing(paths: queues.Paths, repo: Path, moving: None, capsys: pytest.CaptureFixture[str]) -> None:
@@ -601,7 +600,7 @@ def test_the_sweep_prints_a_problem_once_and_again_only_when_it_changes(paths: q
     assert "more than one repo and a parent" in sweep(paths, repo, capsys)
 
 
-def test_the_sweep_writes_its_heartbeat_the_check_and_the_chart(paths: queues.Paths, repo: Path, moving: None, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_sweep_writes_its_heartbeat_and_the_check_and_draws_nothing(paths: queues.Paths, repo: Path, moving: None, capsys: pytest.CaptureFixture[str]) -> None:
     write_item(paths.backlog, "20261203000024", "Wide", "job, code-todo, small, miha, macs")
     sweep(paths, repo, capsys)
     beat = json.loads((paths.out / "sweep.json").read_text(encoding="utf-8"))
@@ -610,7 +609,7 @@ def test_the_sweep_writes_its_heartbeat_the_check_and_the_chart(paths: queues.Pa
     assert datetime.now().astimezone() - datetime.fromisoformat(beat["time"]) < timedelta(minutes=1)
     assert any("000024" in line for line in beat["problems"])
     assert "000024" in (paths.out / queues.CHECK_FILE).read_text(encoding="utf-8")
-    assert (paths.out / "backlog-queues.svg").exists() and (paths.out / "backlog-board.html").exists()
+    assert not (paths.out / "backlog-queues.svg").exists() and not (paths.out / "backlog-board.html").exists()  # 103504: the board loop draws
 
 
 # 093539: when the loop dies, read-only commands say so, and locked writes catch up and tell coord-code once
@@ -657,10 +656,10 @@ def test_a_locked_write_with_the_loop_beating_leaves_the_facts_to_it(paths: queu
 
 def test_a_failed_mail_to_coord_code_is_tried_again_at_the_next_write(paths: queues.Paths, repo: Path, moving: None, monkeypatch: pytest.MonkeyPatch) -> None:
     sent: list[str] = []
-    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body: False)
+    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, **kwargs: False)
     beat(paths, repo, 3)
     run(paths, "notify", "code", "off")
-    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body: sent.append(address) or True)
+    monkeypatch.setattr(queues, "send_mail", lambda address, subject, body, **kwargs: sent.append(address) or True)
     run(paths, "notify", "code", "off")
     run(paths, "notify", "code", "off")
     assert sent == ["arch/coord-code"]
@@ -816,8 +815,8 @@ def test_an_idle_item_is_printed_once_as_its_age_rises(paths: queues.Paths, repo
     assert beat_lines(paths, repo, idle.format(1500)) == ""
 
 
-def test_a_stopped_watcher_is_printed_once_as_the_board_ages(paths: queues.Paths, repo: Path) -> None:
-    stopped = "the watcher has stopped: the board is {} minutes old: start queues.py watch"
+def test_a_stopped_board_loop_is_printed_once_as_the_board_ages(paths: queues.Paths, repo: Path) -> None:
+    stopped = "the board loop has stopped: the board is {} minutes old: check the board-draw row of services.toml"
     assert "is 31 minutes old" in beat_lines(paths, repo, stopped.format(31))
     assert beat_lines(paths, repo, stopped.format(32)) == ""
 
@@ -840,7 +839,6 @@ def test_a_missing_regression_section_is_reported(paths: queues.Paths) -> None:
     assert any("no [regression] section" in line for line in check(paths))
     paths.controls.write_text(FIXTURE_CONTROLS, encoding="utf-8")
     assert not any("no [regression] section" in line for line in check(paths))
-
 
 
 def test_a_missing_human_review_section_reads_as_off_and_the_advice_keeps_it_off_031430(paths: queues.Paths) -> None:
@@ -869,7 +867,7 @@ def test_a_lost_lock_wait_skips_only_the_sweeps_writes(paths: queues.Paths, repo
     assert "the sweep skipped setting stages from facts" in out and "another move holds" in out
     assert swept(paths) == []
     assert json.loads((paths.out / queues.SWEEP_FILE).read_text(encoding="utf-8"))["time"]
-    assert (paths.out / "backlog-queues.svg").exists() and (paths.out / queues.CHECK_FILE).exists()
+    assert (paths.out / queues.CHECK_FILE).exists() and not (paths.out / "backlog-queues.svg").exists()
     assert "the sweep skipped" not in sweep(paths, repo, capsys)
     assert swept(paths) == [("000002", "code-todo", "code-doing")]
 
@@ -902,13 +900,13 @@ def test_a_move_that_went_through_reports_what_a_busy_lock_left_owed(paths: queu
     with lock_held_elsewhere(paths, monkeypatch):
         lines = load(paths).catch_up()
     assert any(line.startswith("the move went through; setting stages from facts is still owed") for line in lines)
-    assert any(line.startswith("the move went through; telling arch/coord-code the sweep is down is still owed") for line in lines)
+    assert any(line.startswith("the move went through; telling arch/coord-code the sweep loop is down is still owed") for line in lines)
 
 
 def test_a_write_whose_catch_up_loses_the_lock_still_exits_zero(paths: queues.Paths, repo: Path, moving: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     beat(paths, repo, 3)
     monkeypatch.setattr(queues.Queues, "apply_facts", lambda self, due: (_ for _ in ()).throw(queues.QueueError("another move holds it")))
-    monkeypatch.setattr(queues.Queues, "_tell_down", lambda self, file, since: (_ for _ in ()).throw(queues.QueueError("another move holds it")))
+    monkeypatch.setattr(queues.Queues, "_tell_down", lambda self, file, since, name="sweep": (_ for _ in ()).throw(queues.QueueError("another move holds it")))
     capsys.readouterr()
     assert run(paths, "notify", "code", "off") == 0
     assert "the move went through; setting stages from facts is still owed" in capsys.readouterr().out
@@ -976,7 +974,7 @@ def test_the_lock_file_is_empty_once_the_lock_is_released(tmp_path: Path) -> Non
 def test_the_sweeps_heartbeat_holds_the_time_each_step_took(paths: queues.Paths, repo: Path, moving: None, capsys: pytest.CaptureFixture[str]) -> None:
     sweep(paths, repo, capsys)
     took = json.loads((paths.out / "sweep.json").read_text(encoding="utf-8"))["took"]
-    steps = ["facts", "writes", "flags", "draw", "check"]
+    steps = ["facts", "writes", "check"]
     assert all(step in took for step in steps) and "total" in took
     assert took["total"] >= sum(took[step] for step in steps) - 0.5
     assert queues.Heartbeat.from_path(paths.out / "sweep.json").took == took
@@ -995,6 +993,14 @@ def test_a_by_hand_item_idle_in_a_todo_says_it_waits_and_names_wait_on_113414(pa
     [line] = [each for each in check(paths, ahead=timedelta(minutes=21)) if each.startswith("000091")]
     assert "by-hand for" in line and "wait-on 000091" in line and "nobody on it" not in line
 
+
+def test_what_the_archive_could_not_do_is_listed_and_names_the_release_coordinator(paths: queues.Paths) -> None:
+    paths.out.mkdir(exist_ok=True)
+    queue_check.queue_archive.write_problems(paths.out, ["kept: macs branch feat/000001-a: not landed", "skipped: links in a.md (changed while read)"])
+    lines = [line for line in check(paths) if line.startswith("archive:")]
+    assert lines == ["archive: kept: macs branch feat/000001-a: not landed → tell arch/coord-release", "archive: skipped: links in a.md (changed while read) → tell arch/coord-release"]
+    queue_check.queue_archive.write_problems(paths.out, [])
+    assert not any(line.startswith("archive:") for line in check(paths))
 
 @pytest.fixture
 def branched(tmp_path: Path, paths: queues.Paths) -> Path:
@@ -1016,6 +1022,13 @@ def test_a_branch_named_for_the_item_that_main_lacks_refuses_even_in_untagged_ar
     why = queue_check.branch_refusal(loaded, item, tmp_path)
     assert "not merged: arch branch fix/000070-the-fix" in why and "--merged arch:fix/000070-the-fix" in why
     assert queue_check.install_refusal(loaded, item, tmp_path, tmp_path / "none") == why
+
+
+def test_a_branch_older_than_the_last_move_back_is_still_refused_160846(paths: queues.Paths, branched: Path, tmp_path: Path) -> None:
+    queues.Moves(paths.moves).append(queues.Move("2099-01-01T10:00:00+08:00", "20261203000070", "review-code-todo", "code-todo", "t"))
+    loaded = load(paths)
+    item = next(each for each in loaded.items if each.id == "000070")
+    assert "not merged: arch branch fix/000070-the-fix" in queue_check.branch_refusal(loaded, item, tmp_path)
 
 
 def test_a_merged_branch_and_a_branch_of_another_id_are_not_refused_160846(paths: queues.Paths, branched: Path, tmp_path: Path) -> None:
@@ -1111,12 +1124,3 @@ def test_an_override_in_one_repo_does_not_pass_the_same_branch_in_another_160846
     with pytest.raises(queues.QueueError, match="a branch of 2 repos"):
         load(paths).move("000070", "install-todo", "work is on main", True, ["fix/000070-the-fix"])
     assert "publish-done" in tags_of(paths, "000070")
-
-
-def test_what_the_archive_could_not_do_is_listed_and_names_the_release_coordinator(paths: queues.Paths) -> None:
-    paths.out.mkdir(exist_ok=True)
-    queue_check.queue_archive.write_problems(paths.out, ["kept: macs branch feat/000001-a: not landed", "skipped: links in a.md (changed while read)"])
-    lines = [line for line in check(paths) if line.startswith("archive:")]
-    assert lines == ["archive: kept: macs branch feat/000001-a: not landed → tell arch/coord-release", "archive: skipped: links in a.md (changed while read) → tell arch/coord-release"]
-    queue_check.queue_archive.write_problems(paths.out, [])
-    assert not any(line.startswith("archive:") for line in check(paths))

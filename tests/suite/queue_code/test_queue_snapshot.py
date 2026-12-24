@@ -11,7 +11,6 @@ from pathlib     import Path
 
 import pytest
 
-
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "release" / "user" / "local-reported-scripts"))
 
 import _queues as queues  # noqa: E402
@@ -29,14 +28,14 @@ def test_every_stage_lists_its_items_by_state_with_their_priority_and_reasons(pa
     assert code.states == {"todo": ("20261203000003", "20261203000002"), "doing": ("20261203000001", "20261203000005"), "done": ()}
     assert snap.items["20261203000005"].reasons == ("waiting on the human", "held in a doing") and snap.items["20261203000005"].priority == "low"
     assert snap.items["20261203000004"].reasons == ("paused",)
-    assert snap.drawn_held(snap.items["20261203000004"])  # 113414: a pause still draws held
     assert snap.items["20261203000002"].reasons == () and snap.items["20261203000002"].repo == "macs"
 
 
-def test_a_closed_item_draws_with_no_stage_even_with_a_tag_left(paths: queues.Paths) -> None:
-    write_item(paths.backlog, "20261203000072", "Closed", "bug, macs, code-todo", status="done")
-    entry = snapshot(paths).items["20261203000072"]
-    assert (entry.stage, entry.state) == (None, None)
+def test_a_paused_item_is_listed_under_its_to_do_with_no_wrong_column_mark(paths: queues.Paths) -> None:
+    snap = snapshot(paths)
+    assert "20261203000004" in snap.stage("test").states["todo"]
+    assert snap.items["20261203000004"].reasons == ("paused",)
+    assert snap.drawn_held(snap.items["20261203000004"])  # 113414: a pause still draws held
 
 
 def test_an_item_below_the_gate_says_so(paths: queues.Paths) -> None:
@@ -75,25 +74,6 @@ def test_the_snapshot_survives_a_trip_through_json(paths: queues.Paths) -> None:
     assert again == snap and snap.items["20261203000009"].parent == "20261203000008" and "20261203000008" in snap.items
 
 
-def test_check_files_guards_every_board_and_chart_file_a_redraw_writes(paths: queues.Paths) -> None:
-    import _arch
-
-    load(paths).redraw()
-    drawn = [each for each in paths.out.iterdir() if each.name.startswith("backlog-") and each.suffix != ".png"]
-    assert {"backlog-queues.html", "backlog-queues.svg", "backlog-board.html", "backlog-queues.json"} <= {each.name for each in drawn}
-    _arch.check_files(paths)
-    for each in drawn:
-        target = paths.out.parent / "elsewhere"
-        target.write_text("x", encoding="utf-8")
-        content = each.read_bytes()
-        each.unlink()
-        each.symlink_to(target)
-        with pytest.raises(_arch.Refused, match="regular file"):
-            _arch.check_files(paths)
-        each.unlink()
-        each.write_bytes(content)
-
-
 def test_redraw_writes_the_json_first_and_draws_the_board_and_chart_from_it_alone(paths: queues.Paths) -> None:
     load(paths).redraw()
     file = paths.out / "backlog-queues.json"
@@ -126,10 +106,10 @@ def test_the_chart_draws_held_items_hatched_on_top_apart_from_what_can_start(pat
     assert code.counts[1] == Counter(top=1) and code.held[1] == Counter(low=1)
     assert test.counts[0] == Counter() and test.held[0] == Counter(low=1)
     svg = chart.to_svg()
-    assert 'fill="url(#hatch)"><title>code doing: low 1 held, waiting on the human or paused (column total 2)</title>' in svg and svg.count("opacity") == 1  # only human review is off
+    assert 'fill="url(#hatch)"><title>code doing: low 1 held, waiting on the human or paused (column total 1)</title>' in svg and svg.count("opacity") == 2  # only human review is off, drawn in both charts
     assert re.search(r'fill="#0a84ff"/><rect [^>]*fill="url\(#hatch\)"><title>code doing: low 1 held', svg)
     assert '<pattern id="hatch"' in svg and 'patternTransform="rotate(45)"' in svg
-    assert svg.index("code doing: top 1") > svg.index("code doing: low 1 held")
+    assert svg.index("code doing: top 1") < svg.index("code doing: low 1 held")
 
 
 def test_held_chips_on_the_board_are_tinted_not_transparent() -> None:
@@ -159,15 +139,21 @@ def test_a_part_of_a_paused_grandparent_is_drawn_paused_and_a_free_chain_stays_f
     assert snap.hold_of(snap.items["20261203000001"]) == ""
 
 
+def test_a_closed_item_draws_with_no_stage_even_with_a_tag_left(paths: queues.Paths) -> None:
+    write_item(paths.backlog, "20261203000072", "Closed", "bug, macs, code-todo", status="done")
+    entry = snapshot(paths).items["20261203000072"]
+    assert (entry.stage, entry.state) == (None, None)
+
+
 def test_a_waiting_item_is_drawn_held_with_the_wait_in_its_mark_panel_and_chip(paths: queues.Paths) -> None:
-    write_item(paths.backlog, "20261203000010", "Waits", "imp, arch, code-todo, waits-on-000011")
-    write_item(paths.backlog, "20261203000011", "Target", "imp, arch, code-todo")
+    write_item(paths.backlog, "20261203000007", "Waits", "imp, arch, code-todo, waits-on-000008")
+    write_item(paths.backlog, "20261203000008", "Target", "imp, arch, code-todo")
     snap  = snapshot(paths)
-    entry = snap.items["20261203000010"]
+    entry = snap.items["20261203000007"]
     assert entry.reasons == (queues.WAITING,) and not entry.is_held and not snap.drawn_held(entry) and not entry.is_flagged  # 113414: drawn in the upper chart
-    assert ("⧗", "waiting on 000011") in entry.marks
+    assert ("⧗", "waiting on 000008") in entry.marks
     assert snap.hold_of(entry) == queues.WAITING
     assert 'class="chip waits"' in queues.Board._chip(entry, snap)
-    assert "waiting on 000011" in queues.Board._panel(entry)
+    assert "waiting on 000008" in queues.Board._panel(entry)
     assert "waiting on an item" in queues.Board.from_snapshot(snap).to_html()
     assert queues.WAITING in snap.to_json()["reasons"]

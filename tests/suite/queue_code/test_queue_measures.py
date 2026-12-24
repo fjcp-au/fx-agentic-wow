@@ -2,9 +2,9 @@
 Tests for the flow's measures: git history parsing, latency without holds, weekly figures and the kept baseline.
 """
 
+import sys
 import json
 import subprocess
-import sys
 from datetime import datetime, timedelta
 from pathlib  import Path
 

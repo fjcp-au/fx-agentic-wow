@@ -1,6 +1,6 @@
+import sys
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -34,8 +34,18 @@ class Calls:
         return [argv[2] for argv, _ in self.seen if argv[0] == "fx-microharness"]
 
 
+@pytest.fixture(autouse=True)
+def package_suffix(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(queue_retire, "PACKAGE_SUFFIX", ".pkg")
+
+
+def test_the_shipped_package_suffix_is_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.undo()
+    assert queue_retire.PACKAGE_SUFFIX == ".agent"
+
+
 def agent(root: Path, name: str, stamp: str = "2026-12-12-000000+0800", starred: bool = False) -> None:
-    package = root / f"{name}.agent"
+    package = root / f"{name}{queue_retire.PACKAGE_SUFFIX}"
     (package / "conversation").mkdir(parents=True)
     (package / "agent.json").write_text(json.dumps({"name": name, "stamp": stamp}), encoding="utf-8")
     (package / "conversation" / "meta.json").write_text(json.dumps({"starred": True} if starred else {}), encoding="utf-8")
@@ -429,11 +439,11 @@ def test_the_budget_counts_from_the_start_of_the_sweep(repo: Path) -> None:
 
 def test_an_engineer_package_in_worktrees_keeps_it_until_it_is_archived(repo: Path) -> None:
     worktree(repo, "bli-000001-engineer")
-    (repo / "worktrees").joinpath("bli-000001-engineer.agent").mkdir()
+    (repo / "worktrees").joinpath(f"bli-000001-engineer{queue_retire.PACKAGE_SUFFIX}").mkdir()
     assert queue_retire.item_agents("000001", repo, queue_retire.MERGED) == ["bli-000001-engineer"]
     remover = Remover()
     assert left(sweep(repo, remover, states(i000001=queue_retire.STATE_FINISHED)))
-    (repo / "worktrees" / "bli-000001-engineer.agent").rmdir()
+    (repo / "worktrees" / f"bli-000001-engineer{queue_retire.PACKAGE_SUFFIX}").rmdir()
     assert remover.calls == [] and sweep(repo, remover, states(i000001=queue_retire.STATE_FINISHED)) == ["removed: arch/worktrees/bli-000001-engineer"]
 
 
@@ -457,8 +467,9 @@ def test_a_dirty_worktree_needs_the_coordinator(repo: Path, change: str, reason:
 
 def test_a_worktree_holding_an_agents_conversation_needs_the_coordinator(repo: Path) -> None:
     folder = worktree(repo, "bli-000001")
-    (folder / "x.agent" / "conversation").mkdir(parents=True)
-    (folder / "x.agent" / "conversation" / "meta.json").write_text("{}", encoding="utf-8")
+    pkg = f"x{queue_retire.PACKAGE_SUFFIX}"
+    (folder / pkg / "conversation").mkdir(parents=True)
+    (folder / pkg / "conversation" / "meta.json").write_text("{}", encoding="utf-8")
     remover = Remover()
     lines   = sweep(repo, remover, states(i000001=queue_retire.STATE_FINISHED))
     assert f"{queue_retire.COORDINATOR}: holds an agent's conversation" in lines[0] and remover.calls == []
@@ -466,16 +477,17 @@ def test_a_worktree_holding_an_agents_conversation_needs_the_coordinator(repo: P
 
 def test_a_tracked_agent_json_without_a_conversation_does_not_block(repo: Path) -> None:
     folder = worktree(repo, "bli-000001")
-    (folder / "x.agent").mkdir()
-    (folder / "x.agent" / "agent.json").write_text("{}", encoding="utf-8")
-    git(folder, "add", "x.agent/agent.json")
+    pkg = f"x{queue_retire.PACKAGE_SUFFIX}"
+    (folder / pkg).mkdir()
+    (folder / pkg / "agent.json").write_text("{}", encoding="utf-8")
+    git(folder, "add", f"{pkg}/agent.json")
     git(folder, "commit", "-q", "-m", "agent")
     git(repo, "merge", "-q", "--ff-only", git(folder, "rev-parse", "HEAD"))
     assert sweep(repo, Remover(), states(i000001=queue_retire.STATE_FINISHED)) == ["removed: arch/worktrees/bli-000001"]
 
 
 def test_conversations_under_build_folders_are_not_looked_for(tmp_path: Path) -> None:
-    (tmp_path / "target" / "x.agent" / "conversation").mkdir(parents=True)
+    (tmp_path / "target" / f"x{queue_retire.PACKAGE_SUFFIX}" / "conversation").mkdir(parents=True)
     assert not queue_retire.holds_conversation(tmp_path)
 
 
@@ -532,7 +544,7 @@ def test_an_agent_in_the_agents_folder_is_found_and_retired(tmp_path: Path) -> N
     (tmp_path / "agents").mkdir()
     agent(tmp_path / "agents", "bli-164855-engineer")
     assert queue_retire.item_agents("164855", tmp_path) == ["bli-164855-engineer"]
-    assert queue_retire.package_path(tmp_path, "bli-164855-engineer") == tmp_path / "agents" / "bli-164855-engineer.agent"
+    assert queue_retire.package_path(tmp_path, "bli-164855-engineer") == tmp_path / "agents" / f"bli-164855-engineer{queue_retire.PACKAGE_SUFFIX}"
     assert queue_retire.retire_item_agents("164855", tmp_path, Calls(recipient="")) == ["archived: bli-164855-engineer"]
 
 
@@ -543,9 +555,10 @@ def test_a_starred_agent_in_the_agents_folder_is_refused(tmp_path: Path) -> None
 
 
 def test_package_path_prefers_agents_then_the_root_and_defaults_to_agents(tmp_path: Path) -> None:
-    assert queue_retire.package_path(tmp_path, "x") == tmp_path / "agents" / "x.agent"
+    suffix = queue_retire.PACKAGE_SUFFIX
+    assert queue_retire.package_path(tmp_path, "x") == tmp_path / "agents" / f"x{suffix}"
     agent(tmp_path, "x")
-    assert queue_retire.package_path(tmp_path, "x") == tmp_path / "x.agent"
+    assert queue_retire.package_path(tmp_path, "x") == tmp_path / f"x{suffix}"
     (tmp_path / "agents").mkdir()
     agent(tmp_path / "agents", "x")
-    assert queue_retire.package_path(tmp_path, "x") == tmp_path / "agents" / "x.agent"
+    assert queue_retire.package_path(tmp_path, "x") == tmp_path / "agents" / f"x{suffix}"

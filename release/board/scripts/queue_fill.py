@@ -202,7 +202,7 @@ class State:
     @classmethod
     def from_path(cls, path: Path) -> Self:
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(backlog.read_nofollow(path))
             return cls({ident: Record.from_json(each) for ident, each in data["items"].items()}, Outage.from_json(data["outage"]) if data.get("outage") else None, {str(code): str(since) for code, since in data.get("spells", {}).items()}, str(data.get("stops_read", "")))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return cls()
@@ -299,12 +299,12 @@ class Fill:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         marker = self.path.with_name(AGAIN)
         out    = ""
-        marker.write_text("", encoding="utf-8")
+        backlog.write_nofollow(marker, "")  # changed from arch's file: no-follow, as for the pass lock
         if self.clock() > self.limit:
             return out  # past the process deadline: leave the marker for the next caller
         was, queues.FILLING = queues.FILLING, True
         try:
-            with self.path.with_name(PASS_LOCK).open("a", encoding="utf-8") as handle:
+            with os.fdopen(backlog.open_nofollow(self.path.with_name(PASS_LOCK), os.O_WRONLY | os.O_CREAT | os.O_APPEND), "a", encoding="utf-8") as handle:
                 while True:
                     try:
                         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -847,7 +847,7 @@ class Fill:
         """
         roles = DOERS.get(stage, ())
         try:
-            text = item.path.read_text(encoding="utf-8")
+            text = backlog.read_nofollow(item.path)
         except OSError:
             text = ""
         found = [match[0] for match in re.finditer(rf"[a-z]+/bli-{item.id}-(?:{'|'.join(map(re.escape, roles))})(?:-\d+)?\b", text)] if roles else []
@@ -939,8 +939,11 @@ class Fill:
         where   = self.run_git(["git", "-C", str(repo), "rev-parse", "--git-path", "info/exclude"]).stdout.strip()
         exclude = repo / where
         exclude.parent.mkdir(parents=True, exist_ok=True)
-        before = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
-        exclude.write_text(before + ("\n" if before and not before.endswith("\n") else "") + "/worktrees/\n", encoding="utf-8")
+        try:
+            before = backlog.read_nofollow(exclude)
+        except FileNotFoundError:
+            before = ""
+        backlog.write_nofollow(exclude, before + ("\n" if before and not before.endswith("\n") else "") + "/worktrees/\n")
 
     def run_git(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
         return (self.git or subprocess.run)(argv, capture_output=True, text=True, timeout=GIT_TIMEOUT, env=queue_retire.tool_env())
@@ -963,9 +966,8 @@ class Fill:
                 address = f"{job.microspace}/{job.name}"
                 if self.moved(state, outcome, address, False, lines):
                     self.moved_members(job, address, lines)
-                    if not job.pick.carried:
-                        self.brief(job, address, lines)
-                    elif STARTS[job.pick.stage].copy:  # the start timed out, so its copy was never sent
+                    self.brief(job, address, lines, job.pick.carried)
+                    if job.pick.carried and STARTS[job.pick.stage].copy:  # the start timed out, so its copy was never sent
                         self.copy(job, lines)
             case "timeout":
                 state.items[item.full_id] = replace(record, pending=True)
@@ -1014,11 +1016,18 @@ class Fill:
         item = job.pick.item
         self.say(lines, queues.RECIPIENTS[job.pick.stage], f"{item.id} {job.pick.stage}: the board has started {job.microspace}/{job.name}", job.task)
 
-    def brief(self, job: Job, address: str, lines: list[str]) -> None:
-        # a leftover agent of an earlier spell (after a send-back): wake it with the brief, copied to the coordinator
-        item = job.pick.item
-        where = "told it to wait for a slot in todo" if job.pick.stage in queues.HEAVY_STAGES else "moved it to doing"
-        self.say(lines, address, f"{item.id} {job.pick.stage}: the board has {where}", job.task, cc=(queues.RECIPIENTS[job.pick.stage],))
+    def brief(self, job: Job, address: str, lines: list[str], carried: bool) -> None:
+        # an agent already there: wake it with the brief, copied to the coordinator; 070741: a brief to a returning agent says new round, a carried one (started moments ago) says carry on
+        item  = job.pick.item
+        stage = job.pick.stage
+        heavy = stage in queues.HEAVY_STAGES
+        where = "told it to wait for a slot in todo" if heavy else "moved it to doing"
+        what  = f"told you to wait for a slot in {stage}-todo" if heavy else f"moved {item.id} to {stage}-doing"
+        if carried:
+            opening, subject = f"The board has {what}; if you are already on it, carry on.", f"{item.id} {stage}: the board has {where}"
+        else:
+            opening, subject = f"New round: the board {what} at {self.now().isoformat(timespec='seconds')}. Any verdict you gave this item earlier is out of date. Do this stage's work again from the item's current state.", f"{item.id} {stage}: new round, the board has {where}"
+        self.say(lines, address, subject, f"{opening}\n\n{job.task}", cc=(queues.RECIPIENTS[stage],))
 
     def failed(self, state: State, record: Record, outcome: Outcome, lines: list[str]) -> None:
         job, item = outcome.job, outcome.job.pick.item

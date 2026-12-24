@@ -169,7 +169,7 @@ def workers(queues: Any, now: datetime) -> list[Worker]:
         into = mover_of(queues.moves.of(item.full_id), f"{queue}-doing")
         if into is None or (now - datetime.fromisoformat(into.time)).total_seconds() < GRACE:
             continue
-        spaces = queue_retire.microspaces(root) if spaces is None else spaces
+        spaces = queues.microspaces() if spaces is None else spaces
         if standing:
             recipient = arch.RECIPIENTS[queue].partition("/")[2]
             package   = queue_retire.package_path(root, recipient)

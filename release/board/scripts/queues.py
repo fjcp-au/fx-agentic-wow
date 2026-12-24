@@ -99,8 +99,6 @@ REPOS:      Path                 = ROOT.parent.parent
 SWEEP_FILE: str                  = "sweep.json"
 BEAT_FILES: dict[str, str]       = {"sweep": SWEEP_FILE, "board": "board.json", "stalls": "stalls.json"}  # 103504: each loop row beats in its own file
 BEAT_EFFECT: dict[str, str]      = {"sweep": "nothing has set stages from facts or written check.txt since then", "board": "nothing has redrawn the chart since then", "stalls": "no stall or agent notice has been sent since then"}
-AUDIT:      Path                 = Path.home() / ".local" / "state" / "fx-agents" / "audit"
-RED_ALERT_LOG: Path              = ROOT / "logs" / "red-alerts.md"
 SWEEP_STALE: timedelta           = timedelta(minutes=2)
 DISK_PATH:  str                  = "/System/Volumes/Data"
 DISK_WARN_GIB: int               = 30
@@ -119,7 +117,7 @@ INSTALL_HELD_FOR:  int           = 300
 HOLD_LOGGED:    float            = 3.0
 DRAWING:    list[str]            = []
 DRAW_AFTER_MOVE: bool            = True
-# 052127: only the copy beside the backlog it serves (arch's scripts/queues.py) draws and sweeps; misk's reported copy never does, so a fix waiting for its resync can't flip the chart. From __file__, not ROOT, and set once at import: misk's _arch.point_queues rebinds ROOT to arch's docs/ (backlog.DOCS)
+# 052127: only the copy beside the backlog it serves (arch's scripts/queues.py) draws and sweeps; misk's reported copy never does, so a fix waiting for its resync can't flip the chart. From __file__, not ROOT, and set once at import: misk's _arch.point_queues rebinds ROOT to arch's docs/
 DRAWS: bool                      = (backlog.DOCS / "product-backlog").is_dir()
 NOT_DRAWN: str                   = "not drawn: only arch's scripts/queues.py draws the board and charts; its board loop redraws it"
 RETIRE_AFTER_MOVE: bool          = True
@@ -258,7 +256,7 @@ def _append_plan(path: Path, text: str) -> None:
     lines.insert(end, f"- {text}")
     if lines[start + 1] != "":
         lines.insert(start + 1, "")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    backlog.write_nofollow(path, "\n".join(lines) + "\n")
     backlog.touch(path)
 
 
@@ -365,7 +363,8 @@ def main(argv: Sequence[str], worktrees: bool = False) -> int:
 def write_atomically(path: Path, text: str) -> None:
     # each program its own temp file, so two drawing at once never move each other's away
     temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    temp.write_text(text, encoding="utf-8")
+    temp.unlink(missing_ok=True)
+    backlog.write_nofollow(temp, text, exclusive=True)
     temp.replace(path)
 
 
@@ -426,7 +425,6 @@ def run_sweep(queues: "Queues", repos: Path, worktrees: bool = False) -> str:
         raise QueueError("sweep runs only in arch's scripts/queues.py, from coord-code's sweep reminder")
     import queue_check
     import queue_stalls
-    import red_alert_log  # 093437: here, not at the top, since misk's copy of this file has no such module and never sweeps
     took: dict[str, float] = {}
     lap   = time.monotonic()
     def lapped(step: str, since: float) -> float:
@@ -451,12 +449,7 @@ def run_sweep(queues: "Queues", repos: Path, worktrees: bool = False) -> str:
         queue_board.request(after.paths.out)  # 112554: the sweep's own writes ask the `board` loop for a draw
     lines = queue_check.Check.from_queues(after, repos, ROOT.parent, INSTALLED).lines(quiet=True)
     write_atomically(after.paths.out / CHECK_FILE, "".join(f"{line}\n" for line in lines))
-    lap   = lapped("check", lap)
-    try:
-        red_alert_log.sweep(RED_ALERT_LOG, AUDIT)  # 090533: the log's first columns come from the audit
-    except Exception as error:  # a failed log must not stop the sweep: say so, and the next sweep tries again
-        skipped.append(f"the sweep skipped the Red Alert log: {error}")
-    lapped("alerts", lap)
+    lapped("check", lap)
     disk  = disk_lines(Heartbeat.from_path(after.paths.out / SWEEP_FILE))
     took["total"] = round(time.monotonic() - STARTED, 1)
     return Heartbeat.beat(after, repos, [*lines, *skipped, *disk, *refused_worktrees(after), *(line for line in done if line.endswith(MAIL_OWED))], took)
@@ -1097,7 +1090,7 @@ class Controls:
         held = [f"[{BOUNDS}.limit]\n" + "".join(f"{queue} = [{low}, {high}]\n" for queue, (low, high) in self.bounds.items())] if self.bounds else []
         kept = [f"[{STALLS_SECTION}]\n" + "".join(f"{key} = {value}\n" for key, value in self.stalls.items())] if self.stalls else []  # 103504: the sweep's settings survive a rewrite
         more = [f"[{name}]\n" + "".join(f"{key} = {toml_value(value)}\n" for key, value in each.items()) for name, each in self.other.items()]  # 112945: every section not known survives
-        path.write_text("\n".join([*(control.to_toml(name) for name, control in self.queues.items()), *pool, *mode, *held, *kept, *more]), encoding="utf-8")
+        backlog.write_nofollow(path, "\n".join([*(control.to_toml(name) for name, control in self.queues.items()), *pool, *mode, *held, *kept, *more]))
 
     def changed(self, queue: Queue, open_for: str | None, limit: str | None) -> Self:
         now = self.queues[queue]
@@ -1163,8 +1156,7 @@ class Moves:
 
     def append(self, move: Move) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as handle:
-            handle.write(move.to_json() + "\n")
+        backlog.write_nofollow(self.path, move.to_json() + "\n", append=True)
 
     def entered_doing(self, item: str, queue: str) -> bool:
         # 145821: an item that ran a stage once, then bounced back, is not held at it again
@@ -1244,8 +1236,7 @@ class Notices:
 
     def write(self, notice: Notice) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as handle:
-            handle.write(notice.to_json() + "\n")
+        backlog.write_nofollow(self.path, notice.to_json() + "\n", append=True)
 
 
 @dataclass(frozen=True)
@@ -1345,8 +1336,7 @@ def _log_mail_failure(address: str, subject: str, why: str) -> None:
     103153: a notice that fails to send leaves the reason in one line of the log, so its cause need not be reproduced.
     """
     try:
-        with (ROOT / "queues" / MAIL_FAILURES).open("a", encoding="utf-8") as log:
-            log.write(f"{datetime.now().astimezone().isoformat(timespec='seconds')} to {address} ({subject[:60]}): {why}\n")
+        backlog.write_nofollow(ROOT / "queues" / MAIL_FAILURES, f"{datetime.now().astimezone().isoformat(timespec='seconds')} to {address} ({subject[:60]}): {why}\n", append=True)
     except OSError:
         pass
 
@@ -2103,8 +2093,7 @@ class Queues:
             if not (budget.send(address, f"{item.id} agent {agent} has no bli- name", body, low=True) if budget else send_mail(address, f"{item.id} agent {agent} has no bli- name", body, low=True)):
                 lines.append(f"{item.id}: mail to {address} failed; the flag for {agent} is still owed")
                 continue
-            with path.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps({"agent": agent, "item": item.full_id, "to": address}) + "\n")
+            backlog.write_nofollow(path, json.dumps({"agent": agent, "item": item.full_id, "to": address}) + "\n", append=True)
         return lines
 
     def stalls(self, now: datetime) -> list[tuple["queue_stalls.Stall", backlog.Item]]:
@@ -2143,8 +2132,7 @@ class Queues:
             if not (budget.send(address, f"{item.id} stalled in {stall.queue}-{stall.state}", body) if budget else send_mail(address, f"{item.id} stalled in {stall.queue}-{stall.state}", body)):
                 lines.append(f"{item.id}: mail to {address} failed; {MAIL_OWED}")
                 continue
-            with path.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps({"item": stall.item, "at": f"{stall.queue}-{stall.state}", "since": stall.since, "level": stall.level, "to": address, "sent": now.isoformat(timespec="seconds")}) + "\n")
+            backlog.write_nofollow(path, json.dumps({"item": stall.item, "at": f"{stall.queue}-{stall.state}", "since": stall.since, "level": stall.level, "to": address, "sent": now.isoformat(timespec="seconds")}) + "\n", append=True)
         return lines
 
     def flag_settings(self, budget: MailBudget | None = None) -> list[str]:
@@ -2176,8 +2164,8 @@ class Queues:
 
     @staticmethod
     def _append_flag(path: Path, row: dict[str, object]) -> None:
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(row) + "\n")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        backlog.write_nofollow(path, json.dumps(row) + "\n", append=True)
 
     def _first(self, item: backlog.Item, stall: "queue_stalls.Stall") -> str:
         # 081311: level 1 goes to the agent behind the wait: the worker for doing, the sender of the hand-off for todo, when its package is found; else the coordinator (a lead never)
@@ -2536,8 +2524,7 @@ class Queues:
         commit, tree = full_id(commit, "commit"), full_id(tree, "tree")
         item = self._find(ident)
         line = json.dumps({"item": item.full_id, "commit": commit, "tree": tree, "at": datetime.now().astimezone().isoformat(timespec="seconds"), "by": os.environ.get("MICA_AGENT", "unknown")})
-        with self.paths.tested.open("a", encoding="utf-8") as out:
-            out.write(line + "\n")
+        backlog.write_nofollow(self.paths.tested, line + "\n", append=True)
         return f"{item.id}: tested {commit[:9]} tree {tree[:9]}"
 
     @redrawn
@@ -2994,7 +2981,7 @@ class Queues:
             immediate    = item.wave == "immediate"
             notes.append(f"{item.id}: {item.wave} → {queue}-{state}{', priority immediate' * immediate}{', needs-human' * flagged}")
             if item.wave in ("uber", "later") and item.priority in ("top", "high"):
-                notes.append(f"  the human: {item.id} is {item.priority} in {item.wave}; it would now start ahead of next items")
+                notes.append(f"  The human: {item.id} is {item.priority} in {item.wave}; it would now start ahead of next items")
             if not dry_run:
                 if immediate:
                     backlog.set_with_pbl(self.paths.backlog, item, "priority", "immediate")

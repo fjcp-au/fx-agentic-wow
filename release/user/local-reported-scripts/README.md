@@ -28,7 +28,7 @@
 
 ## The code
 
-- `_queues.py`, `_queue_check.py`, `_queue_watch.py`, `_queue_stalls.py`, `_queue_measures.py`, `_queue_retire.py`, `_queue_fill.py`, `_queue_start.py` and `_queue_experiments.py` come from `fx-agents-arch/docs/` on arch main at `9fbe3b7cd` (054153: the whole set resynced; it holds 164901's bounds, `dial` and `experiment`,, 044055 fill fix, and the 050335 and 050840 fill changes; rebased onto misk main 0f6027c)
+- `_queues.py`, `_queue_check.py`, `_queue_stalls.py`, `_queue_measures.py`, `_queue_retire.py`, `_queue_fill.py`, `_queue_start.py`, `_queue_board.py` and `_queue_experiments.py` are one copy for the board and for the coordinators (`scripts/sync-board.py` writes the board's from it): arch's code with the no-follow hardening grafted in. They came from `fx-agents-arch/docs/` on arch main at `9fbe3b7cd` (054153: the whole set resynced; it holds 164901's bounds, `dial` and `experiment`,, 044055 fill fix, and the 050335 and 050840 fill changes; rebased onto misk main 0f6027c)
   - **094844 (060245):** `_queues.py`, `test_queues.py` and `test_queue_stalls.py` also carry arch's 094843 change, `60dbd90c3` to `cc6e66d4b` (merged on arch main at `cc6e66d4b`), applied as a patch with arch's `docs/` names mapped to the `_` files
   - it adds `REPO_COORDINATORS`, `Queues.coordinator`, the `LAPSED` notice state, `RENEW_QUIET` and the "ready again" notice: a macs item's code notices go to arch/coord-macs, and a lapsed or voided todo notice is told again when the item may start
   - `_queue_check.py` also holds 145823's waiting-claim line, ported by hand from arch commit `daf3a7448` (094830; re-pin once it is on arch main).
@@ -67,7 +67,7 @@
   - `sandboxed()` stays out of `_queue_start.py`, as before.
   - Release stages and `switch-over-done` are never checked; `--force` does not pass a closed stage.
   - Arch's chart changes in that merge are not copied: they belong to other items.
-- **`build_state.` names:** every `build_state.` name in `_queues.py`, `_queue_check.py`, `_queue_watch.py` and `_build_chart.py` is in the hand-kept `_build_state.py` (checked at `9fbe3b7cd`).
+- **`build_state.` names:** every `build_state.` name in `_queues.py`, `_queue_check.py` and `_build_chart.py` is in the hand-kept `_build_state.py` (checked at `9fbe3b7cd`).
   - Names: `BuildControls.from_path`, `BuildControls.from_pool` (with `min_free_gib`), `BuildState.from_paths`, `Claim`, `DEFAULT_LIMIT`, `PRIORITIES`, `read_heat`.
   - Check again after each resync: a missing name breaks the copy.
 - `_backlog.py` equals arch's `docs/backlog.py` (unchanged between `f2e30dd31` and arch `82d705f3e`) (054812: the regression stage and run-fix; 165242: a stamp past second 59; 031430: the human-review stage in `QUEUE_STAGES`), plus misk's own changes (`write_nofollow`, the `pbl-tools` path check, the index and page writes).

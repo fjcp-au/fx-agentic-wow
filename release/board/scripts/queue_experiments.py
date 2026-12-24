@@ -13,6 +13,7 @@ from datetime    import datetime, timedelta
 from pathlib     import Path
 from typing      import Self
 
+import backlog
 import queue_stalls
 
 BASELINE_DAYS: int   = 7
@@ -152,13 +153,18 @@ class Record:
 
     @classmethod
     def read(cls, path: Path) -> Self:
-        return cls(path, [Experiment.from_json(line) for line in path.read_text(encoding="utf-8").splitlines() if line] if path.exists() else [])
+        try:
+            text = backlog.read_nofollow(path)
+        except FileNotFoundError:
+            text = ""
+        return cls(path, [Experiment.from_json(line) for line in text.splitlines() if line])
 
     def write(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         # whole to a temp file, then moved over: a cut-off write never leaves half a record
         temp = self.path.with_name(f".{self.path.name}.{os.getpid()}.tmp")
-        temp.write_text("".join(each.to_json() + "\n" for each in self.each), encoding="utf-8")
+        temp.unlink(missing_ok=True)
+        backlog.write_nofollow(temp, "".join(each.to_json() + "\n" for each in self.each), exclusive=True)
         temp.replace(self.path)
 
     def add(self, experiment: Experiment) -> None:
