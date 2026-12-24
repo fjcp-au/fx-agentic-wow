@@ -572,7 +572,7 @@ def test_the_stage_check_and_the_queue_tools_read_queues_home_alike(tmp_path: Pa
     import sys
     sys.path.insert(0, str(Path(__file__).parent.parent.parent / "release" / "user" / "local-reported-scripts"))
     import _arch
-    import _stage_gate
+    _stage_gate = pytest.importorskip("_stage_gate")  # 050001: lives only in misk
 
     (config := tmp_path / ".macrospace").mkdir()
     for name, text in files.items():
