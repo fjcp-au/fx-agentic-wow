@@ -577,5 +577,6 @@ def test_the_remover_is_the_packages_when_the_microspace_has_none(tmp_path: Path
     package.mkdir()
     (package / "git-worktree-remove.py").write_text("", encoding="utf-8")
     monkeypatch.setattr(queue_retire, "REMOVER_FOLDERS", (tmp_path / "nowhere", package))
+    monkeypatch.setattr(queue_retire, "__file__", str(tmp_path / "elsewhere" / "scripts" / "_queue_retire.py"))
 
     assert queue_retire.remover(tmp_path / "root") == package / "git-worktree-remove.py"
