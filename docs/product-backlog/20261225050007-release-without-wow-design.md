@@ -1,6 +1,6 @@
 ---
-created: 2026-12-25 08:10:00+11:00
-status: todo
+created: 2026-12-24 21:10:00+00:00
+status: done
 priority: immediate
 tags: [release, wow]
 ---
@@ -21,3 +21,9 @@ tags: [release, wow]
 - `git log --all --oneline -- release/docs/wow-design.md` on the branch shows nothing
 - The pointer test and the rest of the suite pass on the branch
 - `scripts/scan.py` passes on it
+
+
+## Plan
+
+- 2026-12-25 02:28+00:00: the human 2026-12-25 02:10+00:00: yes, wow/lead closes it (no regression run; 050007's history check run by wow/lead). Evidence: for every remote ref and tag (origin/main, v0.1.0 to v0.1.4), git log -- release/docs/wow-design.md shows 0 commits; only local-only 492f0b6 and f05ba14 touch it; 0.1.4 scan clean.
+- 2026-12-25 10:29+00:00: flow-lead: closed on the human's yes (10:28 UTC)

@@ -1,8 +1,8 @@
 ---
-created: 2026-12-25 05:00:00+11:00
-status: doing
+created: 2026-12-24 18:00:00+00:00
+status: done
 priority: immediate
-tags: [bug, wow, review-test-done]
+tags: [bug, wow]
 ---
 
 # The suite tests import private misk code
@@ -21,5 +21,7 @@ tags: [bug, wow, review-test-done]
 
 ## Plan
 
-- 2026-12-25 08:08+11:00: wow/bli-050001-test-reviewer: review test started
-- 2026-12-25 08:08+11:00: wow/bli-050001-test-reviewer: Test line has evidence: public 160 passed/1 skipped, misk present 3825 passed, hidden 2498 passed 0 failed; commit and tree match branch
+- 2026-12-24 21:08+00:00: wow/bli-050001-test-reviewer: review test started
+- 2026-12-24 21:08+00:00: wow/bli-050001-test-reviewer: Test line has evidence: public 160 passed/1 skipped, misk present 3825 passed, hidden 2498 passed 0 failed; commit and tree match branch
+- 2026-12-25 02:28+00:00: the human 2026-12-25 02:10+00:00: yes, wow/lead closes it (no regression run; 050007's history check run by wow/lead). Evidence: reviewer ran public, misk-present and misk-hidden setups, all passed; the 0.1.4 clean-clone gate passed (3731 passed, 4 skipped).
+- 2026-12-25 10:29+00:00: flow-lead: closed on the human's yes (10:28 UTC)

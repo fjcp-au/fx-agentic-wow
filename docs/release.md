@@ -33,7 +33,9 @@
 
 ## Drift
 
-- The switch-over is done: the package is the only source, so there is no drift check and no copy record (retired on tech-lead's call, 094500; git keeps the history)
+- The live files stay in fx-agents until the switch-over, and keep changing
+- `release/copied-from.toml` records each file's source and the commit copied at
+- `scripts/check-drift.py` is still the old check, against the old layout; it is to be rewritten to read that record
 
 
 ## Worktrees in a macrospace
@@ -49,5 +51,5 @@
 - Left as they are, because the harness writes and reads them: the data values `felix` and `FELIX`, the key `waiting-on-felix`, and the skill folder `showing-felix-things`
 - Every copy also has each pointer to a private place rewritten to the package's own copy (`POINTERS` in `scripts/humanise.py`)
 - `tests/test_package_pointers.py` fails on a pointer to a place the package doesn't ship
-- `Felix` (capital) is on the private scan list, so a later copy can't bring it back; the licence's copyright line is allowed
+- `The human` (capital) is on the private scan list, so a later copy can't bring it back; the licence's copyright line is allowed
 - The drift check expects this difference
