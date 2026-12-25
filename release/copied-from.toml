@@ -933,3 +933,78 @@ paths = [
     "release/macrospace/AGENTS.md",
 ]
 note  = "a pointer to a private place now says the home microspace (or links the shipped role reference); the other pointers are rewritten by scripts/humanise.py (POINTERS)"
+
+[[file]]
+path = "release/user/safe-scripts/_links.py"
+source = "fx-microskills/safe-scripts/_links.py"
+commit = "44dc355"
+
+[[file]]
+path = "release/user/safe-scripts/_repo_config.py"
+source = "fx-microskills/safe-scripts/_repo_config.py"
+commit = "44dc355"
+
+[[file]]
+path = "release/user/safe-scripts/_stage_gate.py"
+source = "fx-microskills/safe-scripts/_stage_gate.py"
+commit = "44dc355"
+
+[[file]]
+path = "release/user/reported-scripts/_git.py"
+source = "fx-microskills/safe-scripts/_git.py"
+commit = "b05d7af16"
+
+[[file]]
+path = "release/user/reported-scripts/_links.py"
+source = "fx-microskills/safe-scripts/_links.py"
+commit = "44dc355"
+
+[[file]]
+path = "release/user/reported-scripts/_repo_config.py"
+source = "fx-microskills/safe-scripts/_repo_config.py"
+commit = "44dc355"
+
+[[file]]
+path = "release/user/reported-scripts/_stage_gate.py"
+source = "fx-microskills/safe-scripts/_stage_gate.py"
+commit = "44dc355"
+
+[[file]]
+path = "release/user/unsafe-scripts/_git.py"
+source = "fx-microskills/safe-scripts/_git.py"
+commit = "b05d7af16"
+
+[[file]]
+path = "release/user/unsafe-scripts/_links.py"
+source = "fx-microskills/safe-scripts/_links.py"
+commit = "44dc355"
+
+[[file]]
+path = "release/user/unsafe-scripts/_repo_config.py"
+source = "fx-microskills/safe-scripts/_repo_config.py"
+commit = "44dc355"
+
+[[file]]
+path = "release/user/unsafe-scripts/_qos.py"
+source = "fx-microskills/safe-scripts/_qos.py"
+commit = "b05d7af16"
+
+[[file]]
+path = "release/user/unsafe-scripts/_run_argv.py"
+source = "fx-microskills/safe-scripts/_run_argv.py"
+commit = "44dc355"
+
+[[file]]
+path = "release/user/unsafe-scripts/_sandbox.py"
+source = "fx-microskills/unsafe-scripts/_sandbox.py"
+commit = "5361946^"
+
+[[file]]
+path = "release/board/safe-scripts/_candidate.py"
+source = "fx-microskills/safe-scripts/_candidate.py"
+commit = "b05d7af16"
+
+[[file]]
+path = "release/board/safe-scripts/_candidate_work.py"
+source = "fx-microskills/safe-scripts/_candidate_work.py"
+commit = "b05d7af16"
