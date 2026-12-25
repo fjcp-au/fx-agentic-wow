@@ -6,11 +6,6 @@ source = "fx-agents-wow/docs/release.md"
 commit = "78195e3b7"
 
 [[file]]
-path = "docs/wow-design.md"
-source = "fx-agents-wow/docs/wow-design.md"
-commit = "b48304700"
-
-[[file]]
 path = "release/board/reported-scripts/copy-from-downloads.py"
 source = "fx-agents-arch/.microspace/reported-scripts/copy-from-downloads.py"
 commit = "927e77b67"
@@ -801,7 +796,7 @@ path   = "tests/suite"
 source = "fx-microskills/tests"
 commit = "709d336cc"
 stays  = ["queue_code/test_queue_watch.py", "test_check_drift.py", "test_agents_dir.py", "test_cache_report.py", "test_fx_agents_install.py", "test_fx_agents_install_roots.py", "test_links.py", "test_mail_sandbox_rule.py", "test_mail_tools_snapshot.py", "test_mail_wrappers.py", "test_no_links.py", "test_repo_config.py", "test_sandbox.py", "test_shipped_config.py", "test_tool_block.py"]
-added  = ["test_splits.py", "test_user_matches_misk.py"]
+added  = ["test_splits.py", "test_user_matches_misk.py", "test_board_copy.py"]
 note   = "the tests of the moved files; conftest.py paths changed to release/user; a home path in two fixtures changed to an example"
 
 [[edited]]
