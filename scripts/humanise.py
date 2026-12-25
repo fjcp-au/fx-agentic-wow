@@ -1,7 +1,7 @@
 """
 The rules every copy applies: the owner's first name becomes "the human", and a pointer to a private place now points into the package (see docs/release.md)
 
-- `humanise(text)` returns the text with each name swapped and each `POINTERS` entry rewritten; used by the split test and the drift check
+- `humanise(text)` returns the text with each name swapped and each `POINTERS` entry rewritten
 - `uv run python scripts/humanise.py FILE...` rewrites files in place
 """
 

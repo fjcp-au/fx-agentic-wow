@@ -33,9 +33,7 @@
 
 ## Drift
 
-- The live files stay in fx-agents until the switch-over, and keep changing
-- `release/copied-from.toml` records each file's source and the commit copied at
-- `scripts/check-drift.py` is still the old check, against the old layout; it is to be rewritten to read that record
+- The switch-over is done: the package is the only source, so there is no drift check and no copy record (retired on tech-lead's call, 094500; git keeps the history)
 
 
 ## Worktrees in a macrospace

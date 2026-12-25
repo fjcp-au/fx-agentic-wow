@@ -10,7 +10,6 @@ The ways of working of the fx-agents suite: the roles, rules, skills and scripts
 - **`release/board/`:** what the microspace that runs a board loads: the stage roles and skills, and the queue code
 - **`release/docs/`:** the ways of working, the agent roles and the backlog queues, in prose
 - **`bin/`:** `build-queue` and `fx-queues`, for scripts outside the toolbox
-- **`release/copied-from.toml`:** where each file was copied from, and at which commit
 
 
 ## Install
