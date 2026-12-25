@@ -90,7 +90,7 @@ def test_set_limit_during_an_alert_needs_a_number(queue: Queue) -> None:
 
 def controls(**fields: object):
     space = runpy.run_path(str(ROOT / "safe-scripts" / "build-queue.py"), run_name="build_queue_for_test")
-    return space["Controls"](**{"limit": 2, "entrance": None, "enforce": True, **fields})
+    return space["Controls"](**{"limit": 2, "entrance": None, "enforce": True, "cooling": True, **fields})
 
 
 def test_the_alerts_builds_stays_under_the_heat_cap() -> None:

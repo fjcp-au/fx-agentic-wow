@@ -25,8 +25,8 @@ def claim(item: str, state: str = "waiting", size: int = 1, priority: str = "med
     return build_state.Claim(item, state, (), f"miha/engineer", size, priority, time, NOW - 300 if state != "waiting" else 0.0, 30, more.pop("pid", None), 0)  # type: ignore[arg-type]
 
 
-def state(*claims: build_state.Claim, limit: int | None = 2, heat: int | None = None, enforce: bool = True, entrance: str | None = None) -> build_state.BuildState:
-    return build_state.BuildState(claims, build_state.BuildControls(limit, entrance, enforce), heat)
+def state(*claims: build_state.Claim, limit: int | None = 2, heat: int | None = None, enforce: bool = True, entrance: str | None = None, cooling: bool = True) -> build_state.BuildState:
+    return build_state.BuildState(claims, build_state.BuildControls(limit, entrance, enforce, cooling=cooling), heat)
 
 
 def svg(*claims: build_state.Claim, **more: object) -> str:
@@ -35,10 +35,10 @@ def svg(*claims: build_state.Claim, **more: object) -> str:
 
 def test_the_reader_reads_claims_and_controls(tmp_path: Path) -> None:
     (tmp_path / "builds.json").write_text('{"claims": [{"item": "1", "state": "held", "address": "arch/x", "size": 2, "priority": "top", "pid": 7, "items": ["2"]}]}', encoding="utf-8")
-    (tmp_path / "build-queue.toml").write_text('limit = "none"\nenforce = true\nentrance = "low"\n', encoding="utf-8")
+    (tmp_path / "build-queue.toml").write_text('limit = "none"\nenforce = true\nentrance = "low"\ncooling = true\n', encoding="utf-8")
     read = build_state.BuildState.from_paths(tmp_path / "builds.json", tmp_path / "build-queue.toml", 1)
     assert read.claims[0].named == ("1", "2") and read.claims[0].code == "arch" and read.claims[0].size == 2
-    assert read.controls == build_state.BuildControls(None, "low", True) and read.cap == 1 and read.heat_name == "moderate"
+    assert read.controls == build_state.BuildControls(None, "low", True, cooling=True) and read.cap == 1 and read.heat_name == "moderate"
 
 
 def test_the_reader_survives_missing_and_bad_files(tmp_path: Path) -> None:
@@ -79,6 +79,18 @@ def test_the_heat_reading(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(build_state.subprocess, "run", boom)
     assert build_state.read_heat() is None
+
+
+def test_moderate_heat_caps_at_one_slot_cooled_and_none_uncooled() -> None:
+    assert [state(heat=heat, cooling=False).cap for heat in (None, 0, 1, 2)] == [None, None, 0, 0]
+    assert [state(heat=heat, cooling=True).cap for heat in (None, 0, 1, 2)] == [None, None, 1, 0]
+
+
+def test_cooling_is_read_from_the_file_and_the_pool(tmp_path: Path) -> None:
+    (tmp_path / "on.toml").write_text("cooling = true\n", encoding="utf-8")
+    (tmp_path / "bad.toml").write_text("cooling = \"yes\"\n", encoding="utf-8")
+    assert [build_state.BuildControls.from_path(tmp_path / f"{name}.toml").cooling for name in ("on", "bad", "missing")] == [True, False, False]
+    assert build_state.BuildControls.from_pool("high", 3, True, None, True).cooling and not build_state.BuildControls.from_pool("high", 3, True).cooling
 
 
 def test_the_caps_and_the_limit_in_force() -> None:
@@ -358,14 +370,14 @@ def test_the_copied_reservation_and_before_match_agree_with_build_queue_py(origi
 
 def test_the_copied_rules_agree_with_build_queue_py(original: object) -> None:
     sizes    = (1, 2)
-    for heat, limit, entrance, running, waiting, now, stages in itertools.product((None, 0, 1, 2, 4), (None, 0, 1, 2, 3), (None, "low"), ((), (1,), (2,), (1, 1)), itertools.product(itertools.product(sizes, ("immediate", "high", "low", "none")), repeat=2), (0.0, 1000.0), ((0, 0), (27, 28), (28, 27))):
+    for cooling, heat, limit, entrance, running, waiting, now, stages in itertools.product((True, False), (None, 0, 1, 2, 4), (None, 0, 1, 2, 3), (None, "low"), ((), (1,), (2,), (1, 1)), itertools.product(itertools.product(sizes, ("immediate", "high", "low", "none")), repeat=2), (0.0, 1000.0), ((0, 0), (27, 28), (28, 27))):
         ours   = [claim(f"r{index}", "held", size=size) for index, size in enumerate(running)]
         ours  += [claim(f"w{index}", size=size, priority=priority, time=index) for index, (size, priority) in enumerate(waiting)]
         ours   = [dataclasses.replace(each, stage=stages[int(each.item[1:])]) if each.state == "waiting" else each for each in ours]
         theirs = [original.Claim("a", "x/y", each.item, "r", each.size, each.priority, each.time, each.state, 0.0, 30, stage=each.stage) for each in ours]  # type: ignore[attr-defined]
         queue  = original.Queue(theirs)  # type: ignore[attr-defined]
-        gate   = original.Controls(limit, entrance, True, heat)  # type: ignore[attr-defined]
-        mine   = state(*ours, limit=limit, heat=heat, entrance=entrance)
+        gate   = original.Controls(limit, entrance, True, heat, cooling=cooling)  # type: ignore[attr-defined]
+        mine   = state(*ours, limit=limit, heat=heat, entrance=entrance, cooling=cooling)
         assert mine.cap == gate.cap and mine.effective == gate.effective
         assert [each.item for each in mine.ordered] == [each.item for each in queue.ordered()]
         assert [mine.at_entrance(each) for each in ours] == [each.at_entrance(gate) for each in theirs]

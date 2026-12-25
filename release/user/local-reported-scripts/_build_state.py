@@ -135,14 +135,15 @@ class BuildControls:
     entrance: str | None = None
     enforce:  bool       = False
     min_free_gib: float | None = None
+    cooling:  bool       = False
 
     @classmethod
-    def from_pool(cls, open_for: str, limit: int | None, enforce: bool, min_free_gib: float | None = None) -> Self:
+    def from_pool(cls, open_for: str, limit: int | None, enforce: bool, min_free_gib: float | None = None, cooling: bool = False) -> Self:
         """
         The heavy pool's controls: open-for lets in a priority and above, where the entrance holds back its priority and below
         """
         entrance = "immediate" if open_for == "ubermax" else None if open_for not in PRIORITIES else PRIORITIES[PRIORITIES.index(open_for) + 1] if open_for != PRIORITIES[-1] else None
-        return cls(limit, entrance, enforce, min_free_gib)
+        return cls(limit, entrance, enforce, min_free_gib, cooling)
 
     @classmethod
     def from_path(cls, path: Path) -> Self:
@@ -158,6 +159,7 @@ class BuildControls:
             gate if gate in PRIORITIES else None,
             data.get("enforce", False) is True,
             None if isinstance(floor, bool) or not isinstance(floor, (int, float)) or floor < 0 else floor,
+            data.get("cooling", False) is True,
         )
 
 
@@ -184,11 +186,11 @@ class BuildState:
     @property
     def cap(self) -> int | None:
         """
-        Copied from build-queue.py: no reading or nominal means no cap, moderate 1, heavy and above 0
+        Copied from build-queue.py: no reading or nominal means no cap, moderate 1 with cooling on and 0 with it off, heavy and above 0
         """
         match self.heat:
             case None | 0: return None
-            case 1:        return 1
+            case 1:        return 1 if self.controls.cooling else 0
             case _:        return 0
 
     @property

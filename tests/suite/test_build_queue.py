@@ -72,11 +72,12 @@ class Queue:
         (root / ".microspace" / "config.toml").write_text(f'[mail]\naddress = "{code}"\n', encoding="utf-8")
         return root
 
-    def limits(self, text: str, enforce: bool = True) -> None:
+    def limits(self, text: str, enforce: bool = True, cooling: bool = True) -> None:
         """
-        Write build-queue.toml, enforced unless asked otherwise, as the tests mostly need; a leading [builds] line is dropped
+        Write build-queue.toml, enforced and with cooling on unless asked otherwise, as the tests mostly need; a leading [builds] line is dropped
         """
         text = text.removeprefix("[builds]\n")
+        text = f"cooling = {str(cooling).lower()}\n" + text if "cooling" not in text else text
         text = "enforce = true\n" + text if enforce and "enforce" not in text else text
         (self.macro / ".macrospace" / "queues").mkdir(exist_ok=True)
         (self.macro / ".macrospace" / "queues" / "build-queue.toml").write_text(text, encoding="utf-8")
@@ -94,6 +95,8 @@ class Queue:
         try:
             runpy.run_path(str(SCRIPTS_DIR / "build-queue.py"), run_name="__main__")
         except SystemExit as e:
+            if isinstance(e.code, str):
+                print(e.code, file=sys.stderr)
             return e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
 
         raise AssertionError("returned without SystemExit")
@@ -1332,16 +1335,16 @@ def test_set_limit_and_enforce_are_written_to_build_queue_toml(queue: Queue, cap
     assert queue.run("a", "set", "--key", "limit", "--value", "3") == 0
     assert queue.run("a", "set", "--key", "enforce", "--value", "on") == 0
     assert "enforce is now on" in capsys.readouterr().out
-    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 3, "enforce": True, "entrance": "low"}
+    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 3, "enforce": True, "cooling": True, "entrance": "low"}
 
     queue.run("a", "set", "--key", "limit", "--value", "none")
     queue.run("a", "set", "--key", "enforce", "--value", "off")
     log = (queue.macro / ".macrospace" / "queues" / "builds.log").read_text(encoding="utf-8")
     assert "misk/a set limit to 3" in log and "misk/a set enforce to off" in log
-    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": "none", "enforce": False, "entrance": "low"}
+    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": "none", "enforce": False, "cooling": True, "entrance": "low"}
 
 
-@pytest.mark.parametrize(("key", "value"), [("limit", "many"), ("limit", "-1"), ("enforce", "maybe"), ("speed", "1")])
+@pytest.mark.parametrize(("key", "value"), [("limit", "many"), ("limit", "-1"), ("enforce", "maybe"), ("cooling", "maybe"), ("speed", "1")])
 def test_set_refuses_a_bad_key_or_value(queue: Queue, key: str, value: str) -> None:
     assert queue.run("a", "set", "--key", key, "--value", value) == 1
 
@@ -1361,7 +1364,7 @@ def test_set_without_a_file_makes_one_with_the_defaults(queue: Queue) -> None:
 
     queue.run("a", "set", "--key", "enforce", "--value", "on")
 
-    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 2, "enforce": True}
+    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 2, "enforce": True, "cooling": False}
 
 
 def test_raising_the_limit_grants_and_mails_the_waiting_claims(queue: Queue) -> None:
@@ -2431,11 +2434,77 @@ def test_lines_of_the_log_that_do_not_parse_are_skipped(queue: Queue, capsys: py
     assert capsys.readouterr().out == NEAR.format(watts="28.0", budget="32.0") + "\n"
 
 
-def test_show_prints_the_watts_and_the_fixed_budget(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
+def test_with_cooling_off_the_budget_is_16_watts_and_holds_a_claim_at_20(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
+    queue.limits("limit = 2\n", cooling=False)
+    queue.steady(12)
+    queue.run("a", "claim", "1")
+    capsys.readouterr()
+    queue.steady(20)
+
+    assert queue.run("b", "claim", "2") == 0
+    assert capsys.readouterr().out == NEAR.format(watts="20.0", budget="16.0") + "\n"
+    assert [each["state"] for each in queue.claims()] == ["held", "waiting"]
+
+
+def test_with_cooling_on_the_same_20_watts_is_granted(queue: Queue) -> None:
+    queue.steady(12)
+    queue.run("a", "claim", "1")
+    queue.steady(20)
+    queue.run("b", "claim", "2")
+
+    assert [each["state"] for each in queue.claims()] == ["held", "held"]
+
+
+def test_moderate_heat_allows_one_slot_cooled_and_none_uncooled(queue: Queue) -> None:
+    queue.heat = 1
+    queue.limits("limit = 2\n", cooling=False)
+    queue.run("a", "claim", "1")
+    assert [each["state"] for each in queue.claims()] == ["waiting"]
+    queue.run("a", "free")
+
+    queue.limits("limit = 2\n", cooling=True)
+    queue.run("a", "claim", "1")
+    assert [each["state"] for each in queue.claims()] == ["held"]
+
+
+def test_an_absent_cooling_key_means_off(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
+    queue.limits("limit = 2\nenforce = true\n", cooling=False)
+    controls_file(queue).write_text("limit = 2\nenforce = true\n", encoding="utf-8")
+    queue.run("z", "show")
+
+    assert "budget 16.0 W (cooling off)\n" in capsys.readouterr().out
+
+
+def test_a_cooling_key_that_is_not_a_boolean_is_an_error(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
+    queue.limits("cooling = \"yes\"\n")
+
+    assert queue.run("a", "claim", "1") == 1
+    assert "cooling is true or false" in capsys.readouterr().err
+
+
+def test_set_cooling_changes_the_file_and_logs_who_set_it(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
+    assert queue.run("a", "set", "--key", "cooling", "--value", "off") == 0
+    assert "cooling is now off" in capsys.readouterr().out
+    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8"))["cooling"] is False
+    assert "misk/a set cooling to off" in (queue.macro / ".macrospace" / "queues" / "builds.log").read_text(encoding="utf-8")
+
+    queue.run("z", "show")
+    assert "budget 16.0 W (cooling off)\n" in capsys.readouterr().out
+
+
+def test_cooling_is_read_from_the_heavy_table_when_it_has_one(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
+    queue.limits("cooling = false\n")
+    write_queues(queue, "[heavy]\nlimit = 2\nenforce = true\ncooling = true\n")
+    queue.run("z", "show")
+
+    assert "budget 32.0 W (cooling on)\n" in capsys.readouterr().out
+
+
+def test_show_prints_the_watts_and_the_cooling_budget(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
     queue.steady(11.2)
     queue.run("z", "show")
 
-    assert "watts 11.2 (3 min), budget 32.0 W (fixed)\n" in capsys.readouterr().out
+    assert "watts 11.2 (3 min), budget 32.0 W (cooling on)\n" in capsys.readouterr().out
 
 
 def test_two_lines_a_minute_apart_in_the_window_give_a_watt_check(queue: Queue) -> None:
@@ -2456,7 +2525,7 @@ def test_the_watts_mean_ignores_readings_older_than_three_minutes(queue: Queue, 
 def test_show_says_when_there_is_no_watts_reading(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
     queue.run("z", "show")
 
-    assert "watts: no reading, budget 32.0 W (fixed)\n" in capsys.readouterr().out
+    assert "watts: no reading, budget 32.0 W (cooling on)\n" in capsys.readouterr().out
 
 
 def test_an_unenforced_queue_shows_no_watts(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
@@ -2466,11 +2535,11 @@ def test_an_unenforced_queue_shows_no_watts(queue: Queue, capsys: pytest.Capture
     assert "watts" not in capsys.readouterr().out
 
 
-def test_moves_to_heavy_do_not_change_the_fixed_budget(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
+def test_moves_to_heavy_do_not_change_the_budget(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
     queue.steady(5, then=queue.moves(12, 16))
     queue.run("z", "show")
 
-    assert "budget 32.0 W (fixed)\n" in capsys.readouterr().out
+    assert "budget 32.0 W (cooling on)\n" in capsys.readouterr().out
 
 
 def test_only_today_and_yesterday_of_the_thermal_log_are_read(tmp_path: Path) -> None:
@@ -2486,9 +2555,9 @@ def test_only_today_and_yesterday_of_the_thermal_log_are_read(tmp_path: Path) ->
     write("2026-12-13", datetime(2026, 12, 13, 0, 0).astimezone())
     write("2026-12-11", *(datetime(2026, 12, 13, 0, each).astimezone() for each in range(4)))
 
-    assert draw.from_path(folder, now.timestamp()).watts == 10.0
+    assert draw.from_path(folder, now.timestamp(), True).watts == 10.0
     (folder / "2026-12-12.jsonl").unlink()
-    assert draw.from_path(folder, now.timestamp()).watts is None
+    assert draw.from_path(folder, now.timestamp(), True).watts is None
 
 
 def test_every_claim_grant_and_free_is_recorded_with_the_watts_and_heat(queue: Queue) -> None:
@@ -2736,7 +2805,7 @@ def test_set_min_free_gib_sets_changes_and_clears_the_floor(queue: Queue) -> Non
     queue.limits("limit = 2\n", enforce=True)
 
     assert queue.run("a", "set", "--key", "min-free-gib", "--value", "25") == 0
-    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 2, "enforce": True, "min-free-gib": 25}
+    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 2, "enforce": True, "cooling": True, "min-free-gib": 25}
     assert queue.run("a", "set", "--key", "min-free-gib", "--value", "22.5") == 0
     assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8"))["min-free-gib"] == 22.5
     assert queue.run("a", "set", "--key", "min-free-gib", "--value", "none") == 0
@@ -2757,7 +2826,7 @@ def test_set_keeps_the_floor(queue: Queue) -> None:
     floor(queue, "12.5")
     queue.run("a", "set", "--key", "limit", "--value", "3")
 
-    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 3, "enforce": True, "min-free-gib": 12.5}
+    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 3, "enforce": True, "cooling": True, "min-free-gib": 12.5}
 
 
 def test_the_disk_turning_low_and_recovering_is_logged_once_each(queue: Queue) -> None:

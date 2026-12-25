@@ -1572,7 +1572,7 @@ class Queues:
 
     @staticmethod
     def _build_state(paths: Paths, controls: Controls, heat: int | None = None) -> build_state.BuildState:
-        pool = build_state.BuildControls.from_pool(controls.pool.open_for, controls.pool.limit, controls.pool.extra.get("enforce") is True, controls.pool.extra.get("min-free-gib")) if controls.pool else None
+        pool = build_state.BuildControls.from_pool(controls.pool.open_for, controls.pool.limit, controls.pool.extra.get("enforce") is True, controls.pool.extra.get("min-free-gib"), controls.pool.extra.get("cooling") is True) if controls.pool else None
         return build_state.BuildState.from_paths(paths.builds, paths.build_controls or paths.builds.with_name("build-queue.toml"), heat, pool)
 
     def claim_item(self, claim: Claim) -> backlog.Item | None:

@@ -40,10 +40,10 @@
 #     description: "for candidate-notify: how many runs in a row failed"
 #
 #   - name:        key
-#     description: "for set: limit, enforce or min-free-gib"
+#     description: "for set: limit, enforce, cooling or min-free-gib"
 #
 #   - name:        value
-#     description: "for set: for limit a number or none; for enforce on or off; for min-free-gib a number of GiB or none"
+#     description: "for set: for limit a number or none; for enforce or cooling on or off; for min-free-gib a number of GiB or none"
 #
 #   - name:        days
 #     description: "for report: how many days back to report (default 7)"
@@ -113,7 +113,8 @@ WATTS_WINDOW    = 180
 WATTS_FRESH     = 300
 WATTS_LINES     = 2
 SLOT_WATTS      = 8.0
-BUDGET_WATTS    = 32.0
+BUDGET_COOLED   = 32.0
+BUDGET_UNCOOLED = 16.0
 THERMAL_DAYS    = 1
 SLEEP_GAP       = 300
 WAKE_COMMAND    = ["/usr/sbin/sysctl", "-n", "kern.waketime"]
@@ -149,7 +150,7 @@ queue rules:
 - claiming again with a priority replaces the claim's priority (logged as reclaim); with none it keeps its own; item none (a pin move) ranks high
 - while enforced, a claim whose item is outside build-test, test and build-release is refused, naming the stage, and so is a test-stage claim for an item tagged no-build (nothing to compile: run with no slot), and changes nothing (a held claim stays held); review-code-done counts as build-test; review-arch is refused; a parent is granted when it or any child is in an allowed stage; an item with no stage tag, none and regression pass
 - while build-queue.toml has no `enforce = true` (the default is false), claims are held, shown, logged and freed as when enforced, but never refused or made to wait: claim always says go
-- set changes a control, on the human's word only and with no check of who asks: key limit (a number or none), key enforce (on or off) or key min-free-gib (a number of GiB, or none); it grants and mails the claims that now fit and logs who set what
+- set changes a control, on the human's word only and with no check of who asks: key limit (a number or none), key enforce or key cooling (on or off) or key min-free-gib (a number of GiB, or none); it grants and mails the claims that now fit and logs who set what
 - the Mac's heat caps the limit while enforced (thermal pressure read with notifyutil at each call): moderate allows 1 slot, heavy or above 0; a held-back claim waits with 'waiting (the Mac is hot: thermal pressure LEVEL); end your turn: mail wakes you when the Mac cools and your slot is free', with no retry mail; show prints `limit 2 (heat: moderate, 1)`
 - the watts also limit grants while enforced: the mean of the last 3 minutes of the thermal log (~/.local/state/fx-agents/thermal/YYYY-MM-DD.jsonl; no reading when fewer than 2 lines or the last is over 5 minutes old) plus 8 W per slot granted in the last 3 minutes must stay at or under the budget, else the claim waits ('the Mac is near its power budget')
 - the budget is fixed at 32 W (the human's word, 2026-12-13); the first build is granted whatever the watts; the stricter of the heat cap and the budget wins; show prints the watts and the budget
@@ -196,25 +197,26 @@ OLD_STAGE_NAMES = {"build": "build-test"}  # alias until the rename pass is done
 
 @dataclass
 class Draw:
-    watts:  float | None
-    budget: float
+    watts:   float | None
+    budget:  float
+    cooling: bool = False
 
     @classmethod
-    def from_path(cls, folder: Path, now: Seconds) -> Self:
+    def from_path(cls, folder: Path, now: Seconds, cooling: bool) -> Self:
         """
-        The Mac's recent watts and its watt budget, from maha's thermal log: the smoothed watts of the last 3 minutes (none when the log is thin or stale), and the fixed watt budget
+        The Mac's recent watts and its watt budget, from maha's thermal log: the smoothed watts of the last 3 minutes (none when the log is thin or stale), and the budget for the cooling state
         """
         lines   = _thermal_lines(folder, now)
         recent  = [each for each in lines if now - WATTS_WINDOW < each[0] <= now]
         watts   = statistics.fmean(each[1] for each in recent) if len(recent) >= WATTS_LINES and now - recent[-1][0] <= WATTS_FRESH else None
-        return cls(watts, BUDGET_WATTS)
+        return cls(watts, BUDGET_COOLED if cooling else BUDGET_UNCOOLED, cooling)
 
     def describe(self) -> str:
         """
         The line `show` prints
         """
         what = "watts: no reading" if self.watts is None else f"watts {self.watts:.1f} ({WATTS_WINDOW // 60} min)"
-        return f"{what}, budget {self.budget:.1f} W (fixed)"
+        return f"{what}, budget {self.budget:.1f} W (cooling {'on' if self.cooling else 'off'})"
 
 
 @dataclass
@@ -227,6 +229,7 @@ class Controls:
     min_free_gib: float | None = None
     free_gib: float | None = None
     source:   str = "build-queue.toml"
+    cooling:  bool = False
 
     @classmethod
     def from_path(cls, path: Path, queues: Path | None = None) -> Self:
@@ -246,6 +249,7 @@ class Controls:
         enforce = data.get("enforce", old.get("enforce", False))
         gate    = _entrance(data.get("open-for", "none")) if heavy is not None else data.get("entrance", "open")
         floor   = data.get("min-free-gib", "none")
+        cooling = data.get("cooling", old.get("cooling", False))
 
         if limit != "none" and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 0):
             raise SystemExit(f"ERROR: {name}: bad limit {limit!r} (a number, or \"none\")")
@@ -256,13 +260,16 @@ class Controls:
         if not isinstance(enforce, bool):
             raise SystemExit(f"ERROR: {name}: enforce is true or false, not {enforce!r}")
 
+        if not isinstance(cooling, bool):
+            raise SystemExit(f"ERROR: {name}: cooling is true or false, not {cooling!r}")
+
         if floor != "none" and (isinstance(floor, bool) or not isinstance(floor, (int, float)) or floor < 0):
             raise SystemExit(f"ERROR: {name}: bad min-free-gib {floor!r} (a number of GiB, or \"none\")")
 
-        return cls(None if limit == "none" else limit, None if gate == "open" else gate, enforce, min_free_gib=None if floor == "none" else floor, source=name)
+        return cls(None if limit == "none" else limit, None if gate == "open" else gate, enforce, min_free_gib=None if floor == "none" else floor, source=name, cooling=cooling)
 
     def to_path(self, path: Path) -> None:
-        lines = [f"limit = {json.dumps('none' if self.limit is None else self.limit)}", f"enforce = {json.dumps(self.enforce)}"]
+        lines = [f"limit = {json.dumps('none' if self.limit is None else self.limit)}", f"enforce = {json.dumps(self.enforce)}", f"cooling = {json.dumps(self.cooling)}"]
 
         if self.entrance is not None:
             lines.append(f"entrance = {json.dumps(self.entrance)}")
@@ -277,11 +284,11 @@ class Controls:
     @property
     def cap(self) -> int | None:
         """
-        The slots the Mac's heat allows: none capped at nominal or with no reading, 1 at moderate, 0 at heavy or above
+        The slots the Mac's heat allows: none capped at nominal or with no reading, 1 at moderate with cooling on and 0 with it off, 0 at heavy or above
         """
         match self.heat:
             case None | 0: return None
-            case 1:        return 1
+            case 1:        return 1 if self.cooling else 0
             case _:        return 0
 
     @property
@@ -1417,7 +1424,7 @@ def _dispatch(args: Namespace) -> int:
 
         if controls.enforce:
             controls.heat = _heat_level()
-            controls.draw = Draw.from_path(Path.home() / THERMAL, now)
+            controls.draw = Draw.from_path(Path.home() / THERMAL, now, controls.cooling)
             controls.free_gib = _free_gib() if controls.min_free_gib is not None else None
             _note_heat(config, controls, queue, now)
             _note_disk(config, controls, queue, now)
@@ -1749,12 +1756,14 @@ def _set(args: Namespace, queue: Queue, controls: Controls, now: Seconds, config
             controls.limit = int(number)
         case "enforce", "on" | "off":
             controls.enforce = args.value == "on"
+        case "cooling", "on" | "off":
+            controls.cooling = args.value == "on"
         case "min-free-gib", "none":
             controls.min_free_gib = None
         case "min-free-gib", str(number) if _is_gib(number):
             controls.min_free_gib = float(number) if "." in number else int(number)
         case _:
-            return _fail("set needs --key limit with --value a number or none, --key enforce with --value on or off, or --key min-free-gib with --value a number of GiB or none")
+            return _fail("set needs --key limit with --value a number or none, --key enforce or --key cooling with --value on or off, or --key min-free-gib with --value a number of GiB or none")
 
     controls.to_path(config / "queues" / "build-queue.toml")
     _log(config, f"{_address()} set {args.key} to {args.value}")
@@ -2453,8 +2462,8 @@ def _create_arg_parser() -> ArgumentParser:
     ap.add_argument("--failures", type=int, default=0,               help="for candidate-notify: how many runs in a row failed")
     ap.add_argument("--run",      default=None,                      help="for claim: the command the build runs, recorded beside the item in the slot log")
     ap.add_argument("--exit",     type=int, default=None,            help="for free: the exit code of the run that held the slot")
-    ap.add_argument("--key",      default=None,                      help="for set: limit, enforce or min-free-gib")
-    ap.add_argument("--value",    default=None,                      help="for set: a number or none (limit), on or off (enforce), a number of GiB or none (min-free-gib)")
+    ap.add_argument("--key",      default=None,                      help="for set: limit, enforce, cooling or min-free-gib")
+    ap.add_argument("--value",    default=None,                      help="for set: a number or none (limit), on or off (enforce, cooling), a number of GiB or none (min-free-gib)")
     return ap
 
 
