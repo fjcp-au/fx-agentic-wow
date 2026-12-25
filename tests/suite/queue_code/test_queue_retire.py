@@ -562,3 +562,20 @@ def test_package_path_prefers_agents_then_the_root_and_defaults_to_agents(tmp_pa
     (tmp_path / "agents").mkdir()
     agent(tmp_path / "agents", "x")
     assert queue_retire.package_path(tmp_path, "x") == tmp_path / "agents" / f"x{suffix}"
+
+
+def test_the_remover_is_the_microspaces_own_when_it_has_one(tmp_path: Path) -> None:
+    own = tmp_path / queue_retire.REMOVER
+    own.parent.mkdir(parents=True)
+    own.write_text("", encoding="utf-8")
+
+    assert queue_retire.remover(tmp_path) == own
+
+
+def test_the_remover_is_the_packages_when_the_microspace_has_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # 122608
+    package = tmp_path / "package"
+    package.mkdir()
+    (package / "git-worktree-remove.py").write_text("", encoding="utf-8")
+    monkeypatch.setattr(queue_retire, "REMOVER_FOLDERS", (tmp_path / "nowhere", package))
+
+    assert queue_retire.remover(tmp_path / "root") == package / "git-worktree-remove.py"

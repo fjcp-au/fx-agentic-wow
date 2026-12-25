@@ -22,7 +22,7 @@ REQUEST_CAP   = 256 * 1024
 OUTPUT_CAP    = 4000
 REPO_NAME     = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 SHA           = re.compile(r"^[0-9a-f]{7,64}$")
-TOOL_FOLDERS  = (".microspace/safe-scripts", "~/.config/fx-agents/safe-scripts")
+TOOL_FOLDERS  = (".microspace/safe-scripts", "~/.config/fx-agents/safe-scripts", str(Path(__file__).resolve().parent))
 
 done = threading.Event()
 
@@ -56,7 +56,7 @@ def import_tool_modules() -> None:
             from _candidate_work import run_request
             return
 
-    raise RuntimeError("no _candidate_work.py in the microspace's or the user's safe-scripts")
+    raise RuntimeError("no _candidate_work.py in the microspace's, the user's or the package's safe-scripts")
 
 
 def write_atomic(path: Path, text: str) -> None:

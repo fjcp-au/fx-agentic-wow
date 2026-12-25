@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 
+HERE             = os.path.dirname(os.path.abspath(__file__))
 TICK_SECONDS     = 60
 POLL_SECONDS     = 2
 YIELD_SECONDS    = 30
@@ -63,13 +64,13 @@ def find_macrospace():
 
 
 def tool_script(microspace):
-    for folder in (os.path.join(microspace, ".microspace", "safe-scripts"), os.path.expanduser("~/.config/fx-agents/safe-scripts")):
-        path = os.path.join(folder, "build-queue.py")
+    for folder in (os.path.join(microspace, ".microspace", "safe-scripts"), os.path.expanduser("~/.config/fx-agents/safe-scripts"), HERE, os.path.join(HERE, os.pardir, os.pardir, "user", "safe-scripts")):
+        path = os.path.normpath(os.path.join(folder, "build-queue.py"))
 
         if os.path.isfile(path):
             return path
 
-    raise RuntimeError("no build-queue.py in the microspace's or the user's safe-scripts")
+    raise RuntimeError("no build-queue.py in the microspace's, the user's or the package's safe-scripts")
 
 
 class Supervisor:

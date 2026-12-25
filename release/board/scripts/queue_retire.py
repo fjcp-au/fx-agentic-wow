@@ -35,6 +35,7 @@ COORDINATOR = "needs the coordinator"
 LEFT_TO_HOST = "left to the sweep"
 SKIPPED    = frozenset({".git", "tmp", "target", "build", ".build", "node_modules"})
 REMOVER    = Path(".microspace") / "reported-scripts" / "git-worktree-remove.py"
+REMOVER_FOLDERS = (Path.home() / ".config" / "fx-agents" / "reported-scripts", Path("/opt/homebrew/share/fx-agentic-wow/board/reported-scripts"), Path("/usr/local/share/fx-agentic-wow/board/reported-scripts"))
 BRANCH_DELETE = Path.home() / ".config" / "fx-agents" / "reported-scripts" / "git-branch-delete.py"
 
 # 124758: what the queue knows of an item whose worktree is looked at
@@ -227,6 +228,20 @@ def item_worktrees(item: str, repos: Sequence[Path], run: Run = subprocess.run) 
     return [f"{repo.name}/worktrees/{name}" for repo in dict.fromkeys(repos) for name in worktree_names(repo, run) if (match := WORKTREE.fullmatch(name)) and match.group(1) == item]
 
 
+def remover(root: Path) -> Path:
+    """
+    The microspace's own git-worktree-remove.py if it has one, else the package's (122608)
+    """
+    own = root / REMOVER
+
+    if own.is_file():
+        return own
+
+    here = Path(__file__).resolve().parent.parent / "reported-scripts"
+
+    return next((path for folder in (here, *REMOVER_FOLDERS) if (path := folder / REMOVER.name).is_file()), own)
+
+
 def retire_worktree(repo: Path, name: str, root: Path, state: Callable[[str], str | None], run: Run, started: float, clock: Callable[[], float]) -> str:
     label = f"{repo.name}/worktrees/{name}"
     if (match := WORKTREE.fullmatch(name)) is None:
@@ -249,7 +264,7 @@ def retire_worktree(repo: Path, name: str, root: Path, state: Callable[[str], st
         return f"{label}: {COORDINATOR}: {reason}"
     if clock() - started > BUDGET:
         return f"left to the next sweep: {label} (the time budget)"
-    argv = [sys.executable, "-I", str(root / REMOVER), "--repo", str(repo), "--name", name, *([] if landed else ["--unmerged", "true"])]
+    argv = [sys.executable, "-I", str(remover(root)), "--repo", str(repo), "--name", name, *([] if landed else ["--unmerged", "true"])]
     try:
         done = run(argv, env={**tool_env(), "MICA_MICROSPACE_ROOT": str(root)}, capture_output=True, text=True, timeout=TIMEOUT + 10)
     except (OSError, subprocess.TimeoutExpired) as error:
