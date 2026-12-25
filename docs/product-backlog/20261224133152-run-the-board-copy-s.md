@@ -1,8 +1,8 @@
 ---
 created: 2026-12-24 13:31:52+00:00
-status: doing
+status: done
 priority: high
-tags: [imp, wow, app-neither, review-test-done]
+tags: [imp, wow, app-neither]
 ---
 
 # Run the board copy's own tests under the board's names
