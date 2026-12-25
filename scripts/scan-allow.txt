@@ -31,3 +31,5 @@ tests/test_scan.py	Felix
 release/user/rules/tool-practice-rules.md	micah@ai.fjcp.au
 scripts/humanise.py	Felix
 tests/test_check_drift.py	t@example.com
+release/user/reported-scripts/_git.py	micah@ai.fjcp.au
+release/user/unsafe-scripts/_git.py	micah@ai.fjcp.au
