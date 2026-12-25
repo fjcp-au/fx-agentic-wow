@@ -17,3 +17,4 @@ The one backlog of the fx-agentic macrospace, for the ways of working released a
 - [ ] [MEDIUM]    [[20261225155302-clean-old-public-times]] [#IMP] [#DOCS]
 - [ ] [MEDIUM]    [[20261225155303-sort-out-backup-branch-files]] [#IMP] [#CODE]
 - [ ] [MEDIUM]    [[20261225155304-board-writes-utc-and-the-human]] [#IMP] [#QUEUES]
+- [ ] [HIGH]      [[20261225155305-publish-times-in-utc]] [#IMP] [#WOW]
