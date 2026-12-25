@@ -22,7 +22,7 @@ The rules every agent of the macrospace follows are in `$(macrospace-config)/AGE
   - Review test checks Test: the checks the suite can't cover are tried on the candidate
 - **If it does not hold,** send the item back with the reason
 - **Review design is not yours:** a design reviewer starts as `design-reviewer`, which has its own text
-- **The source** is the way-of-working design (not shipped yet), "Stages", the "Done when" column
+- **The source** is `/opt/homebrew/share/fx-agentic-wow/docs/wow-design.md`, "Stages", the "Done when" column
 - **Change it there first**
 
 

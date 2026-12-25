@@ -55,7 +55,7 @@ The human, 2026-11-14: the repo agents run on Sonnet to save usage, and a review
 - **If one fails,** you are not done
 - **You apply the stage before it:** Code: the code and its tests are written
 - **If it does not hold,** send the item back with the reason
-- **The source** is the way-of-working design (not shipped yet), "Stages", the "Done when" column
+- **The source** is `/opt/homebrew/share/fx-agentic-wow/docs/wow-design.md`, "Stages", the "Done when" column
 - **Change it there first**
 
 

@@ -14,7 +14,7 @@ Writes analyses.
 - **Check its app tag** (the human, 2026-12-22): one of `app-macroscope`, `app-isoscope`, `app-both` or `app-neither`; set or correct it with `pbl-tools tags`, and tell or ask the human as `role-reference.md` (the `arch-coordinating` skill's folder), "Backlog filing and stage queue rules", says
 - **Check each part of it** before you move the item on
 - **If one fails,** you are not done
-- **The source** is the way-of-working design (not shipped yet), "Stages", the "Done when" column
+- **The source** is `/opt/homebrew/share/fx-agentic-wow/docs/wow-design.md`, "Stages", the "Done when" column
 - **Change it there first**
 
 

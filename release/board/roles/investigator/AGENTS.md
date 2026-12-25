@@ -11,7 +11,7 @@ Finds the cause of a bug.
 - **Your stage, Analyse, is done when:** the outcome is clear and checkable, in the smallest valuable unit
 - **Check each part of it** before you move the item on
 - **If one fails,** you are not done
-- **The source** is the way-of-working design (not shipped yet), "Stages", the "Done when" column (the Analyse row: an investigator does that stage for a bug)
+- **The source** is `/opt/homebrew/share/fx-agentic-wow/docs/wow-design.md`, "Stages", the "Done when" column (the Analyse row: an investigator does that stage for a bug)
 - **Change it there first**
 
 

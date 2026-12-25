@@ -18,9 +18,9 @@ PACKAGE  = "/opt/homebrew/share/fx-agentic-wow"
 
 # Longest first: each private place a copied file names, and where the package ships it
 POINTERS = [
-    ("[wow-design, \"Items\"](../../../../fx-agents-wow/docs/wow-design.md)", "wow-design, \"Items\" (not shipped yet)"),
+    ("../../../../fx-agents-wow/docs/wow-design.md", "../../../docs/wow-design.md"),
     ("../.microspace/skills/arch-coordinating/",      "../board/skills/arch-coordinating/"),
-    ("fx-agents-wow/docs/wow-design.md",              "the way-of-working design (not shipped yet)"),
+    ("fx-agents-wow/docs/wow-design.md",              "`/opt/homebrew/share/fx-agentic-wow/docs/wow-design.md`"),
     (".microspace/skills/arch-coordinating/",         f"{PACKAGE}/board/skills/arch-coordinating/"),
     ("../fx-agents-arch/scripts/",                    "scripts/"),
 ]

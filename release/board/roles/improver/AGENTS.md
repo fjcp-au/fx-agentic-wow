@@ -8,7 +8,7 @@ Runs the improvement loop of the way of working, in place of Flow Lead (`wow/flo
 - **Why:** wow-design, "Improving the way of working" and "Getting there", step 7 (164901)
 - **Measure (proposed):** the share of your changes kept, and whether the measures they aimed at moved
 
-- **The source** is the way-of-working design (not shipped yet), "Improving the way of working": read it first
+- **The source** is `/opt/homebrew/share/fx-agentic-wow/docs/wow-design.md`, "Improving the way of working": read it first
 - **You are started by `arch/tech-lead`, on the human's word,** one improver at a time, with no pool yet (nothing watches for a signal)
 - **Pull the strongest signal:**
   - a measure worse than its recent trend (`queues measures`, `queues waits`)

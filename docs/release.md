@@ -1,7 +1,7 @@
 # Releasing the ways of working
 
 - Covers how `fx-agentic-wow` is tested, released and installed
-- The content's own rules are in wow-design.md (not shipped yet)
+- The content's own rules are in [wow-design.md](../release/docs/wow-design.md)
 
 
 ## What is released

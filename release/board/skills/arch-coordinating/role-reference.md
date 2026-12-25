@@ -195,7 +195,7 @@ The human, 2026-12-06 (114029, [the design](../../../docs/designs/z_archive/2026
     - any agent that finds it isn't small asks its coordinator to send it back to the full path; a security sign also sets `needs-human` at once
     - the `arch-coordinating` skill's "Small items" has the rules
   - **An item in several repos** (the human, 2026-12-06 13:56+08:00): one item through analyse and design, with every repo's tag
-    - Split into tasks only parts with no value alone: a part with value alone is its own item (see wow-design, "Items" (not shipped yet))
+    - Split into tasks only parts with no value alone: a part with value alone is its own item (see [wow-design, "Items"](../../../docs/wow-design.md))
     - Items that make sense to code, test and build together may form a cluster, its head tagged `cluster` (`split` refuses a cluster)
     - at code, `queues.py split ID REPO...` files a task per repo, tagged `parent-<ID>`, at the item's priority, each starting at `code-todo`
     - the board makes the split and starts the tasks (the human, 2026-12-17 14:00+08:00, 053826); until 053826 ships, `arch/coord-code` does it by hand

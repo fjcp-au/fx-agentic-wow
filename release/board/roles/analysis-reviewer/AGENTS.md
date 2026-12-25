@@ -14,7 +14,7 @@ Reviews analyses.
 - **You apply the stage before it:** Analyse: the outcome is clear and checkable, in the smallest valuable unit
 - **If it does not hold,** send the item back with the reason
 - **The app tag** (the human, 2026-12-22): an item filed since then with no `app-macroscope`, `app-isoscope`, `app-both` or `app-neither` tag, or a doubtful one, is a finding
-- **The source** is the way-of-working design (not shipped yet), "Stages", the "Done when" column
+- **The source** is `/opt/homebrew/share/fx-agentic-wow/docs/wow-design.md`, "Stages", the "Done when" column
 - **Change it there first**
 
 
