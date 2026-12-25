@@ -47,10 +47,34 @@ def test_move_goes_to_any_stage(world: World, run_script: RunScript) -> None:  #
 
 
 def test_a_command_not_allowed_is_refused(world: World, run_script: RunScript, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811
-    for command in ("entrance", "limit", "drop", "close", "migrate", "watch", "sweep"):
+    for command in ("entrance", "limit", "drop", "migrate", "watch", "sweep"):
         assert queues(run_script, command, "code", "none") == 1
         assert "is not a command here" in capsys.readouterr().err
     assert not world.called()
+
+
+def test_merged_is_for_move_and_close_only(world: World, run_script: RunScript, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811
+    world.item("141721", "analyse-todo", mine=False)
+
+    assert queues(run_script, "note", "141721", "x", "--merged", "b") == 1
+    assert "--merged is for move and close only" in capsys.readouterr().err
+    assert not world.called()
+
+
+def test_close_is_refused_without_merged(world: World, run_script: RunScript, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811
+    world.item("141721", "switch-over-todo", mine=False)
+
+    assert queues(run_script, "close", "141721", "--note", "why") == 1
+    assert "close needs --merged" in capsys.readouterr().err
+    assert not world.called()
+
+
+def test_move_and_close_reach_the_queue_code_with_merged(world: World, run_script: RunScript, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811
+    world.item("141721", "switch-over-todo", mine=False)
+
+    for command, words in (("move", ("code-todo", "--merged", "b", "--note", "why")), ("close", ("--merged", "b", "--note", "why"))):
+        assert queues(run_script, command, "141721", *words) == 1
+        assert "b is no local branch named for 141721" in capsys.readouterr().err
 
 
 def test_push_is_a_command_here(world: World, run_script: RunScript, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811

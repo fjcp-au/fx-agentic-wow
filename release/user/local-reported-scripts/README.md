@@ -14,10 +14,10 @@
   - The caller's microspace code must be in the item's tags.
   - Only `Queues.from_paths(...).move(...)` is reached.
 - **`queues`** (coordinators): `command` and `args` (a JSON array of words, as arch's queue command line takes them).
-  - Commands: `show`, `next`, `move`, `needs-human`, `priority`, `pause` (an item paused in a doing moves to its own stage's to do in the same step, 053123), `note`, `split`, `check`, `board`, `snapshot`, `fill`, `dial`, `experiment`, `tested ITEM COMMIT TREE` (full 40-character ids; build test records the commit and tree whose gate passed), `release-check ITEM COMMIT TREE` (build release checks that the tree it tags passed; another tree sends the item back to build-test-todo); `dial STAGE N|none` turns a stage's limit only inside the bounds the human set in `queues.toml` `[bounds.limit]` and refuses with none set; `experiment start ITEM --measure M --direction up|down --by F --within N [--guard M]`, `experiment check [ITEM]` and `experiment list`; `fill` runs the board's fill pass (074112), `fill retry` ends an outage that is fixed, `fill STAGE off` is the coordinator's stop (on is queue-controls only).
+  - Commands: `show`, `next`, `move`, `close` (only with `--merged`), `needs-human`, `priority`, `pause` (an item paused in a doing moves to its own stage's to do in the same step, 053123), `note`, `split`, `check`, `board`, `snapshot`, `fill`, `dial`, `experiment`, `tested ITEM COMMIT TREE` (full 40-character ids; build test records the commit and tree whose gate passed), `release-check ITEM COMMIT TREE` (build release checks that the tree it tags passed; another tree sends the item back to build-test-todo); `dial STAGE N|none` turns a stage's limit only inside the bounds the human set in `queues.toml` `[bounds.limit]` and refuses with none set; `experiment start ITEM --measure M --direction up|down --by F --within N [--guard M]`, `experiment check [ITEM]` and `experiment list`; `fill` runs the board's fill pass (074112), `fill retry` ends an outage that is fixed, `fill STAGE off` is the coordinator's stop (on is queue-controls only).
   - A call that changes the backlog or the controls runs one fill pass before it returns (050335); `stage-move` and `queue-controls` do the same, and all three have a 360 s timeout.
   - `_arch.fill_on_change()` sets `_queues.FILL_ON_CHANGE` in each tool's `main`; the watcher never sets it, since a pass in the sandbox can't read the Keychain.
-  - Any other command is refused: no `entrance`, `limit` (the dial is the one bounded exception), `drop`, `close`, `migrate` or `watch`.
+  - Any other command is refused: no `entrance`, `limit` (the dial is the one bounded exception), `drop`, `migrate` or `watch`; `close` and `move` take `--merged BRANCH` with `--note`, and `close` is refused without `--merged` (122604).
   - A word in `args` that starts with `-` is refused, except `--note`, `--clear` and the five options of `experiment start` (`--measure`, `--direction`, `--by`, `--within`, `--guard`): no path option gets through.
 - **`queue-controls`** (the human's word only): `command` (`entrance`, `limit`, `notify`, `advance`, `pull`, `fill`, `active` or `min-free-gib`), `queue`, `value`.
   - `min-free-gib heavy N|none` is refused unless `queues.toml` has a `[heavy]` table added by hand (124758).
@@ -110,7 +110,7 @@
 - It runs under `python3 -I`: no environment or user site, and no current-directory modules.
 - The script puts only its own folder on `sys.path`; that folder is not writable from any sandbox.
 - `PATH` is fixed to `~/.local/bin:/usr/bin:/bin` for `pbl-tools`.
-- The data path (`fx-agents-arch`, `docs`, `product-backlog`, `docs/queues`, `.macrospace/queues`) must hold no link.
+- The data path (the `[queues] home` folder, `docs`, `product-backlog`, `docs/queues`, `.macrospace/queues`) must hold no link.
 - Before any write, the item, the controls, `moves.jsonl`, the board, the chart and the snapshots must be regular files, not links, and the item must sit directly in the backlog.
 - The writes themselves refuse a link, so a link planted after the check is not followed.
 - `pbl-tools` writes the item itself: the check comes first, and the race window is the one inside `pbl-tools`.
