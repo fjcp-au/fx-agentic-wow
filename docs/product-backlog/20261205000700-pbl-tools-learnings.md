@@ -1,6 +1,6 @@
 ---
 created: 2026-12-05 00:07:00+00:00
-status: doing
+status: dropped
 priority: low
 tags: [imp, arch, pause, review-analysis-done, needs-human]
 ---
@@ -52,3 +52,4 @@ tags: [imp, arch, pause, review-analysis-done, needs-human]
 - 2026-12-18 05:14+00:00: the human 13:14: paused, as is anything that changes fx-pbl-tools
 - 2026-12-22 00:32+00:00: the human 00:24 UTC (flow-lead): lowered to low from the medium review
 - 2026-12-22 00:47+00:00: Merged in 103624: medium-priority review (docs/analyses/2026-12-22-medium-priority-review.md), the human's yes 2026-12-22 00:23+00:00; what each adds is in this item's Merged in section
+- 2026-12-26 03:55+00:00: wow/lead: moved to fx-pbl-tools' own backlog, on the human's yes (now that fx-pbl-tools is in this macrospace): the table as its 035252, tags that follow a status (and stage tags in order) as 035253, ambiguous short ids into its 053645, Plan lines as 035255; dropped here

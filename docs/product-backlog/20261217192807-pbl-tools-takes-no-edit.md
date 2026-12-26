@@ -43,3 +43,4 @@ tags: [bug, crossing, arch, misk, needs-human, review-analysis-done]
 - 2026-12-18 05:14+00:00: the human 13:14: paused, as is anything that changes fx-pbl-tools ("anything to do with FXPBL tools making changes to that we should pause those")
 - 2026-12-18 05:29+00:00: the human (13:29): paused item in design-todo back to review-analysis-done
 - 2026-12-22 01:27+00:00: the human answer (flow-lead) 12:27: lower top to high, and unpause ("y high but not paused"); his 2026-12-18 00:49+00:00 word stands: no agent changes fx-pbl-tools without his OK, so the needs-human flag stays until he gives it
+- 2026-12-26 03:55+00:00: wow/lead: the human's yes to moving the pbl half to fx-pbl-tools' own backlog: its 035251 (every write takes the edit lock, and can run under a caller's); this item keeps only the board's half, handing its held lock down, which waits on that

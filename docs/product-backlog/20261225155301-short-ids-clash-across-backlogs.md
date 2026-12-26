@@ -28,3 +28,4 @@ Suggested priority: high, because a clash can move or close the wrong item witho
 ## Plan
 
 - 2026-12-25 08:25+00:00: filed by wow/lead, found while releasing 0.1.6
+- 2026-12-26 03:55+00:00: wow/lead: picking a free short id belongs in pbl's `new`: noted in fx-pbl-tools' 053645 (within one backlog, and across the backlogs its config names), on the human's yes; this item keeps the board's half, refusing a short id that matches two items

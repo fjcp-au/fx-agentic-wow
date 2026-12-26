@@ -36,6 +36,7 @@ tags: [imp, crossing, arch, misk, test-todo]
 - 2026-12-16 01:55+00:00: arch review fixes done (6d6f7efbd); passes without further review
 - Child (arch): [175718](20261217175718-show-each-item-s-kind.md)
 - Child (misk): [175719](20261217175719-show-each-item-s-kind.md)
+- 2026-12-26 03:55+00:00: wow/lead: the file-name half moved to fx-pbl-tools' own backlog as its 035254, on the human's yes; the kind before each title on the board and chart stays here
 
 
 ## The change
