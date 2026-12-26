@@ -5,7 +5,7 @@
 
 - The ways of working of the fx-agents suite, released on GitHub and installed by Homebrew
 - Public: nothing private goes in it; `scripts/scan.py` runs before every push
-- Its own backlog and its own board, in this macrospace (`wow/lead` leads it)
+- Its own backlog and its own board, in this macrospace (`wow/wow-lead` leads it)
 
 
 ## Rules
