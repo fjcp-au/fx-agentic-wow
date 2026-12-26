@@ -14,3 +14,7 @@ rules = [
 
 [mail]
 address = "wow"
+
+# old agent name = new one, so mail to the old address still arrives (the human, 2026-12-26)
+[mail.aliases]
+lead = "wow-lead"
