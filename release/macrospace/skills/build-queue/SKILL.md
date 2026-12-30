@@ -70,6 +70,9 @@ The human, 2026-12-18 14:29+08:00 (035346): the rules go in a skill of their own
   - **Your turn:** the board starts you with the item in `todo`; claim a slot, end your turn, and on "go" run `stage-move start ID` (refused until the claim is granted); if the item is already in `doing`, go on
   - **A waiting claim keeps its place:** the item stays in `todo` and counts against the stage limit
   - **A claim made before a send-back counts for nothing:** free it on the send-back and claim again
+    - a test tool cancels its run on a send-back and frees its slot (034639: `build-queue sent-back` says `yes`)
+    - a hand run asks `build-queue` with `command` `sent-back` and `since` its claim's time, and stops on `yes`
+    - the sweep frees a claim nobody freed, once every item of it has been sent back for `sent-back-grace` seconds (`build-queue.toml`)
   - **The sweep** moves a granted item to `doing`, and an item in `doing` that held no slot for an hour back to `todo`
 - **An immediate claim asks the holders below it to yield** (once misk-2 is installed): a script finishes its current run and starts no other; a hand claim asked to yield frees as soon as its run ends
 

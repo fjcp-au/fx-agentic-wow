@@ -107,6 +107,7 @@ Since 2026-12-18 22:01 and 22:17+08:00 the tests run in the test stage, not in b
 - **On a request:** after the review passes, the item goes to `build-test-todo`: the build claims a slot there and compiles, running no test; the tests run next, in test, where the tester claims a slot for the run (the item enters the stage with no claim)
   - the build queue refuses a claim for an item outside build-test, test and build-release (053323, 125911, 141914), naming the stage
   - **A fix after a send-back goes the same way** (145823): fix, commit and move the item to code-done, and the rebuild runs at build-test after the review
+  - **A run cancelled by a send-back is not a failure** (034639): the work was already rejected, so no fail note and no rerun; the run's slot is freed, and the next run claims again
 - **Build release** (235155, 164849): after review test, the release build runs in `build-release` under its claim, before publish; it runs no test, and releases only the tree the test stage passed; publish and install never build or test
 - **One engineer per item builds** (the human, 2026-12-11 12:03+08:00, 040412; 153923 had 5 engineers claim 110 slots): when several engineers share an item, only the **build engineer** (named by the coordinator, else the engineer that holds the item at the stage; not the repo's lead engineer) claims the slot and runs the build and tests
   - the others start no build: they commit their piece on their branch, mail the build engineer "done, untested" with the branch and commit, and leave the run to it
