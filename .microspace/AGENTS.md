@@ -25,5 +25,5 @@
   - **review** it with a reviewer of this microspace
   - **test** it: this repo's GitHub tests (the privacy scan and pytest), read here; a change with no code needs no laptop suite (041038)
   - **release** it, then report which agents the install affects and the cache cost, and install only on the human's yes
-  - **report back to Flow Lead** in one message: the item id, the commit, the review result, the GitHub run link with green or red, and the version released and installed
-- **Until there is a mail route** between the macrospaces, the human carries requests and reports both ways
+  - **tell the human it is installed,** in a line: the item id and the version (the human, 15:28: "I just need to know that it's been installed"); no fuller report
+- **Until there is a mail route** between the macrospaces, the human carries requests from arch
