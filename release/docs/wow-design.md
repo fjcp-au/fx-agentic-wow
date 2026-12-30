@@ -122,6 +122,8 @@
 - Each review passes the item, or sends it back to any earlier stage with the reason
 - A stage with nothing to do for an item passes it straight on: publish and install apply only to items with something to release (the human, 2026-12-17 18:06+08:00)
 - A stage's effort scales with the item: a typo's analysis is one line
+- **Check your work first** (032437): before you pass an item on, check your work against the checklist your reviewer will use, and fix what it finds
+  - **Say in the pass note** that you did
 
 
 ### Agents
