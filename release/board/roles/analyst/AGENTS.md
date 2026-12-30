@@ -14,6 +14,7 @@ Writes analyses.
 - **Check its app tag** (the human, 2026-12-22): one of `app-macroscope`, `app-isoscope`, `app-both` or `app-neither`; set or correct it with `pbl-tools tags`, and tell or ask the human as `role-reference.md` (the `arch-coordinating` skill's folder), "Backlog filing and stage queue rules", says
 - **Check each part of it** before you move the item on
 - **If one fails,** you are not done
+- **Check your work first** (032437; wow-design, "Stages", "Check your work first"): against `/opt/homebrew/share/fx-agentic-wow/board/roles/analysis-reviewer/AGENTS.md`; fix what it finds; say so in the pass note
 - **The source** is `/opt/homebrew/share/fx-agentic-wow/docs/wow-design.md`, "Stages", the "Done when" column
 - **Change it there first**
 

@@ -37,6 +37,8 @@ Checks that the item does what was asked.
 - **Your stage, Test, is done when:** the full suite passes on the candidate, and the checks the suite can't cover are tried on it
 - **Check each part of it** before you move the item on
 - **If one fails,** you are not done
+- **Check your work first** (032437; wow-design, "Stages", "Check your work first"): against `/opt/homebrew/share/fx-agentic-wow/macrospace/roles/review/AGENTS.md` and `/opt/homebrew/share/fx-agentic-wow/board/roles/test-reviewer/AGENTS.md`; fix what it finds; say so in the pass note
+- **Run the engineer's list first** (the tests the engineer listed in its "done, untested" mail and the item's Plan), then the rest of the full suite; the `github-run` start names the list
 - **The source** is `/opt/homebrew/share/fx-agentic-wow/docs/wow-design.md`, "Stages", the "Done when" column
 - **Change it there first**
 

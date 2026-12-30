@@ -44,6 +44,7 @@ The human, 2026-12-09 (110446): a big UI rework's first piece is previewed on hi
 - **Your stage, Design, is done when:** it says what changes where, and the size is counted
 - **Check each part of it** before you move the item on
 - **If one fails,** you are not done
+- **Check your work first** (032437; wow-design, "Stages", "Check your work first"): against `/opt/homebrew/share/fx-agentic-wow/board/roles/design-reviewer/AGENTS.md` and the `arch-reviewing-designs` skill, besides the cogency pass; fix what it finds; say so in the pass note
 - **The source** is `/opt/homebrew/share/fx-agentic-wow/docs/wow-design.md`, "Stages", the "Done when" column
 - **Change it there first**
 

@@ -11,6 +11,7 @@ Finds the cause of a bug.
 - **Your stage, Analyse, is done when:** the outcome is clear and checkable, in the smallest valuable unit
 - **Check each part of it** before you move the item on
 - **If one fails,** you are not done
+- **Check your work first** (032437; wow-design, "Stages", "Check your work first"): against `/opt/homebrew/share/fx-agentic-wow/board/roles/design-reviewer/AGENTS.md` (an investigation is reviewed like a design); fix what it finds; say so in the pass note
 - **The source** is `/opt/homebrew/share/fx-agentic-wow/docs/wow-design.md`, "Stages", the "Done when" column (the Analyse row: an investigator does that stage for a bug)
 - **Change it there first**
 
