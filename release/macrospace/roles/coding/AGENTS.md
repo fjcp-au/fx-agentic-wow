@@ -10,6 +10,9 @@ The rules every agent of the macrospace follows are in `$(macrospace-config)/AGE
 - **Your stage, Code, is done when:** the code and its tests are written
 - **Check each part of it** before you move the item on
 - **If one fails,** you are not done
+- **Check your work first** (032437; wow-design, "Stages", "Check your work first"): against `/opt/homebrew/share/fx-agentic-wow/macrospace/roles/review/AGENTS.md` and `/opt/homebrew/share/fx-agentic-wow/board/roles/code-reviewer/AGENTS.md`; fix what it finds; say so in the pass note
+- **List the tests to run first:** the tests covering the changed files, plus every test the design names as affected
+  - **Put the list** in the "done, untested" mail and the item's Plan
 - **The source** is `/opt/homebrew/share/fx-agentic-wow/docs/wow-design.md`, "Stages", the "Done when" column
 - **Change it there first**
 
