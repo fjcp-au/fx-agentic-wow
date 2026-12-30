@@ -376,7 +376,7 @@ def test_the_copied_rules_agree_with_build_queue_py(original: object) -> None:
         ours   = [dataclasses.replace(each, stage=stages[int(each.item[1:])]) if each.state == "waiting" else each for each in ours]
         theirs = [original.Claim("a", "x/y", each.item, "r", each.size, each.priority, each.time, each.state, 0.0, 30, stage=each.stage) for each in ours]  # type: ignore[attr-defined]
         queue  = original.Queue(theirs)  # type: ignore[attr-defined]
-        gate   = original.Controls(limit, entrance, True, heat, cooling=cooling)  # type: ignore[attr-defined]
+        gate   = original.Controls(limit, entrance, True, heat, cooling=cooling, sent_back_grace=300)  # type: ignore[attr-defined]
         mine   = state(*ours, limit=limit, heat=heat, entrance=entrance, cooling=cooling)
         assert mine.cap == gate.cap and mine.effective == gate.effective
         assert [each.item for each in mine.ordered] == [each.item for each in queue.ordered()]

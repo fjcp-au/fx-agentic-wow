@@ -5340,3 +5340,52 @@ def test_a_failed_write_leaves_no_retire_for_the_next_write(paths: queues.Paths,
     with pytest.raises(RuntimeError):
         load(paths).move("000002", "review-code")
     assert queues.DEFERRED == []
+
+
+
+MARK_LINE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d (\S+)\n$")
+
+
+def marks(paths: queues.Paths) -> dict[str, str]:
+    """
+    034639: each send-back mark's item and where the item went
+    """
+    folder = paths.out / queues.queue_archive.SENT_BACK
+    return {path.name: MARK_LINE.fullmatch(path.read_text(encoding="utf-8"))[1] for path in sorted(folder.iterdir())} if folder.is_dir() else {}  # type: ignore[index]
+
+
+def test_a_forced_move_back_a_fail_a_drop_and_a_close_each_write_the_mark_and_nothing_else_034639(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_item(paths.backlog, "20261203000951", "Forced", "imp, arch, test-doing", priority="medium")
+    assert "code-todo" in load(paths).move("000951", "code-todo", "why", force=True)
+    assert marks(paths) == {"000951": "code-todo"}
+    write_item(paths.backlog, "20261203000952", "Failed", "imp, arch, test-doing", priority="medium")
+    caller(monkeypatch, "bli-000952-tester")
+    assert "code-todo" in load(paths).send_back("000952", "fails")
+    assert marks(paths) == {"000951": "code-todo", "000952": "code-todo"}
+    load(paths).drop("000006")
+    load(paths).close("000008")
+    assert marks(paths) == {"000951": "code-todo", "000952": "code-todo", "000006": "dropped", "000008": "closed"}
+
+
+def test_a_fill_or_sweep_bounce_the_release_check_refusal_and_a_forward_move_write_no_mark_034639(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_item(paths.backlog, "20261203000953", "Bounced", "imp, arch, test-doing", priority="medium")
+    load(paths)._moved("20261203000953", "code-todo", "x", queues.BY_FILL)
+    write_item(paths.backlog, "20261203000954", "Swept", "imp, arch, test-doing", priority="medium")
+    load(paths)._moved("20261203000954", "code-todo", "x", queues.BY_SWEEP)
+    write_item(paths.backlog, "20261203000955", "Release", "enh, arch, build-release-todo", priority="immediate")
+    with pytest.raises(queues.QueueError, match="no passing tree recorded"):
+        load(paths).release_check("000955", fid("c"), fid("x"))
+    assert "build-test-todo" in (paths.backlog / "20261203000955-slug.md").read_text(encoding="utf-8")
+    write_item(paths.backlog, "20261203000956", "Forward", "imp, arch, code-doing", priority="medium")
+    caller(monkeypatch, "bli-000956-engineer")
+    assert "code-done" in load(paths).finish("000956")
+    assert marks(paths) == {}
+
+
+def test_a_second_send_back_overwrites_the_mark_034639(paths: queues.Paths, real: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_item(paths.backlog, "20261203000957", "Twice", "imp, arch, review-test-doing", priority="medium")
+    caller(monkeypatch, "test-reviewer-1")
+    load(paths).send_back("000957", "first")
+    assert marks(paths) == {"000957": "test-todo"}
+    load(paths).move("000957", "code-todo", "again", force=True)
+    assert marks(paths) == {"000957": "code-todo"}

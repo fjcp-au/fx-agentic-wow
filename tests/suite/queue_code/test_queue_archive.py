@@ -413,3 +413,13 @@ def test_the_branch_script_is_pointed_at_the_repo_and_never_at_the_callers_cwd(i
     queue_retire.retire_branches([Path("/r")], {"000001"}, True, run)
     [env] = envs
     assert env["MICA_MICROSPACE_ROOT"] == "/r" and "MICA_CWD" not in env
+
+
+def test_an_archived_item_takes_its_send_back_mark_and_a_kept_one_keeps_it_034639(root: Path) -> None:
+    item(root / "docs" / "product-backlog", "20261222000003", "done")
+    folder = root / "docs" / "queues" / queue_archive.SENT_BACK
+    folder.mkdir()
+    for ident in ("000001", "000002", "000003"):
+        (folder / ident).write_text("2026-12-30T15:00:00+11:00 closed\n", encoding="utf-8")
+    run_pass(root, held=lambda ident: ident == "000003")
+    assert sorted(path.name for path in folder.iterdir()) == ["000002", "000003"]

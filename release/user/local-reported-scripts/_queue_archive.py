@@ -1,6 +1,6 @@
 """
 020829: closing an item archives its docs and its backlog file, and rewrites the links to them.
-Standard library only: misk copies this module. Nothing here deletes: a move that would overwrite is refused.
+Standard library only: misk copies this module. Nothing here deletes work: a move that would overwrite is refused; only an archived item's send-back mark (034639) goes with it.
 """
 
 import contextlib
@@ -29,6 +29,7 @@ DATED           = re.compile(r"\d{4}-\d{2}-\d{2}-\d{6}-")
 LINK            = re.compile(r"(\]\()([^)\s]+)(\))")
 SCHEME          = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:|^[#/$]")
 INSTRUCTIONS    = (".microspace/skills", ".microspace/roles")
+SENT_BACK       = "sent-back"  # 034639: the folder under the queue folder of each item's send-back mark; build-queue.py's SENT_BACK names the same place
 
 
 def status_of(path: Path) -> str:
@@ -293,6 +294,7 @@ def archive_closed(
                 lines.append(f"kept: {path.name} (item {ident} {STILL_HELD})")
             elif (why := archive_file(path.name[:14])) is None:
                 moved[path] = backlog / ARCHIVE / path.name
+                (out / SENT_BACK / ident).unlink(missing_ok=True)
             else:
                 lines.append(why)
         written, more = rewrite_links(root, moved, lock)

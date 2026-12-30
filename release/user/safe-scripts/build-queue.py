@@ -1,13 +1,16 @@
 # ---
-# description: "the build queue of the macrospace: at most `limit` builds run at once, release first, then priority order. Commands: claim (item, optionally size, priority, minutes, run) asks for a slot and says go, or records the claim as waiting (end your turn: mail wakes you when the slot is free); claiming again renews a held claim; free drops your claim and grants waiting claims that now fit (free as soon as the run ends); show lists the claims; rules prints the queue rules; check prints yield or ok for a held claim; set changes limit, enforce or min-free-gib (the disk floor, in GiB or none), on the human's word only; report prints wait, idle and held times; tick drops gone or self-stopped agents' claims, grants, and mails arch/coord-code a jam; run (item, then `-- COMMAND...`) claims, waits, runs the command and frees the slot: for a script that runs a build itself (xcode-test); agents run builds by hand claim. candidate-* commands batch reviewed branches into one full suite run. Item is a backlog item id, or none; a claim for an item outside build-test, test, build-release is refused. A forgotten hand claim lapses after 60 awake minutes. Claim before every build or test run, and free after it"
+# description: "the build queue of the macrospace: at most `limit` builds run at once, release first, then priority order. Commands: claim (item, optionally size, priority, minutes, run) asks for a slot and says go, or records the claim as waiting (end your turn: mail wakes you when the slot is free); claiming again renews a held claim; free drops your claim and grants waiting claims that now fit (free as soon as the run ends); show lists the claims; rules prints the queue rules; check prints yield or ok for a held claim; sent-back (since, optionally item) prints yes when the item, and every item of your claim, was sent back since then (stop your run and free the slot), else no; set changes limit, enforce or min-free-gib (the disk floor, in GiB or none), on the human's word only; report prints wait, idle and held times; tick drops gone or self-stopped agents' claims, grants, and mails arch/coord-code a jam; run (item, then `-- COMMAND...`) claims, waits, runs the command and frees the slot: for a script that runs a build itself (xcode-test); agents run builds by hand claim. candidate-* commands batch reviewed branches into one full suite run. Item is a backlog item id, or none; a claim for an item outside build-test, test, build-release is refused. A forgotten hand claim lapses after 60 awake minutes. Claim before every build or test run, and free after it"
 #
 # args:
 #   - name:        command
-#     description: "claim, free, show, rules, set, check, report, tick, run, candidate-add, candidate-plan, candidate-report, candidate-release, candidate-notify or candidate-show"
+#     description: "claim, free, show, rules, set, check, sent-back, report, tick, run, candidate-add, candidate-plan, candidate-report, candidate-release, candidate-notify or candidate-show"
 #     required:    true
 #
 #   - name:        item
-#     description: "for claim: the backlog item id the build is for (several, comma separated, when the build covers a batch), or none"
+#     description: "for claim: the backlog item id the build is for (several, comma separated, when the build covers a batch), or none; for sent-back: the item (default the one in your agent name, bli-ID-ROLE)"
+#
+#   - name:        since
+#     description: "for sent-back: when your run started, ISO 8601 with Z or an offset (e.g. 2026-12-30T15:20:36+11:00)"
 #
 #   - name:        also
 #     description: "for claim: more backlog item ids the build covers, comma separated (item may also hold several ids, comma separated); the claim keeps them all in its items list"
@@ -63,6 +66,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import statistics
 import subprocess
 import sys
@@ -159,6 +163,8 @@ queue rules:
 - a limit of 0 (the human's or the heat's) grants nothing, and a running build carries on; no heat reading means no heat cap; the limit comes from the [heavy] table of queues.toml when it has one, else queues/build-queue.toml in the macrospace config (default 2)
 - tick sweeps, grants, mails each claim it grants, and mails arch/coord-code when an immediate claim has waited 5 minutes (not held by heat, disk, watts or the entrance), no claim was granted in those 5 minutes and a hand claim holds a slot, again every 10 minutes while it lasts; a reminder, or the candidate supervisor once it is installed, runs it every minute so that no slot sits idle (any other call grants too)
 - every claim, grant, take, free and lapse, and each heat change a call saw, is a line of queues/slots.jsonl (kept 14 days; a free line carries exit when the run's code was given: run and the candidate report give it); report (days, by repo or item) prints from it, in awake time (the Mac's sleep, read as gaps of over 5 minutes in maha's heat log, taken out), the median and p90 wait, idle and held times and the hours at heat cap 1 and 0; run is a label cut at 80 characters, recorded on each line of the claim
+- sent-back (034639): `sent-back --since TIME [--item ID]` prints yes when the item's send-back mark (fx-agents-arch/docs/queues/sent-back/ID, written by the queue tool on a send-back, a move back, a drop or a close) is newer than TIME, and so is the mark of every item on the caller's claim; else no; the item defaults to the bli-ID- in the agent's name, and a name without one gets no; a bad TIME or an unreadable mark refuses with ERROR
+- a claim whose items all have a mark newer than the claim and at least `sent-back-grace` seconds old (build-queue.toml, required: no default) is dropped (lapse, why sent-back), hand claims too; a claim made after the mark, or with an item that has no mark, stays
 - claims are kept in the macrospace's queues/builds.json under a lock
 - candidates (164848): candidate-add puts a reviewed branch on its repo's waiting list (queues/candidates/candidates-waiting.json; an item waits once, adding again replaces its branch); tick prints `candidate ready: REPO` for each repo whose candidate is ready and not running, and starts nothing (the candidate supervisor starts a run with candidate-plan); the repo's candidate is ready when min-branches have gathered or the oldest has waited max-minutes, both required in queues/candidates.toml (a file without them is an error naming the setting; no file means nothing batches), with each repo's `minutes` (required) and suite as `[repo.fx-NAME]` `suite = ["cargo", "test"]`
 - candidate-plan and candidate-show first sync the waiting list from the backlog (the lock held, the backlog only read): an item whose file has the build-test-todo tag joins each repo that has a suite in candidates.toml and whose mail code is among the item's tags, with the one local branch whose name holds the item id (never a branch named in the file); an item whose file is readable and no longer has the tag leaves, unless a run holds it; an item with no file, an unreadable one, or one with no front matter or tags line is left alone; an item a report settled (dropped from the list, queues/candidates/candidates-settled.json) is not added back while its file still says build-test-todo, and is forgotten once the file leaves it; a repo whose config.toml cannot be read is skipped; the files are written by sandboxed agents, so a file counts only when its name is a stamp and a title, it is plain text of at most 64 KiB opened without following a link, and a tag counts only when it is lower-case words; plan prints what it added or dropped on stderr, show on stdout; candidate-add stays for a hand add
@@ -172,6 +178,10 @@ queue rules:
 - a candidate that passes takes its merged items off the list and mails arch/coord-code, who moves them to test-todo; one that fails is searched inside the same slot, with a yield check before each extra run (prefixes of the merged branches, halving, so about log2 of the branches' extra runs): the first branch whose prefix fails goes back (off the list, named in the log, and arch/coord-code is mailed to move it to code-todo), then the rest are merged again without it and run once; when that passes they leave the list, else they wait; a failure that needs two branches together blames the later one, which passed only in that order; if main alone fails (main-failed) no item is blamed, the repo's lead engineer and arch/coord-code are mailed, and the repo's candidate is held (queues/candidates/candidates-main-failed.json) until main moves; if the search finds no failing prefix and all the branches pass on a rerun the failure was flaky (flaky): nobody is blamed or released; on a stop or a yield the run ends stopped and the items stay waiting; each run is a line of queues/candidates/candidates.jsonl (kept 14 days), and report --by candidate prints per repo the candidates, those that passed, the items released and the slot minutes for each
 """
 BACKLOG         = Path("fx-agents-arch/docs/product-backlog")
+# 034639: the queue tool's send-back marks, its queue folder's SENT_BACK (_queue_archive.py); a test checks the two meet
+SENT_BACK       = Path("fx-agents-arch/docs/queues/sent-back")
+BOARD_ITEM      = re.compile(r"(?:^|-)bli-(\d{6})-")
+MARK_BYTES      = 256
 STAGES          = ("analyse", "review-analysis", "design", "review-design", "code", "review-code", "build-test", "test", "review-test", "build-release", "publish", "install", "switch-over")
 STEPS           = ("todo", "doing", "done")
 RELEASE_FIRST   = 1 + STAGES.index("build-release") * len(STEPS)
@@ -230,6 +240,7 @@ class Controls:
     free_gib: float | None = None
     source:   str = "build-queue.toml"
     cooling:  bool = False
+    sent_back_grace: int = field(kw_only=True)
 
     @classmethod
     def from_path(cls, path: Path, queues: Path | None = None) -> Self:
@@ -250,6 +261,10 @@ class Controls:
         gate    = _entrance(data.get("open-for", "none")) if heavy is not None else data.get("entrance", "open")
         floor   = data.get("min-free-gib", "none")
         cooling = data.get("cooling", old.get("cooling", False))
+        grace   = old.get("sent-back-grace")
+
+        if grace is None or isinstance(grace, bool) or not isinstance(grace, int) or grace < 0:
+            raise SystemExit(f"ERROR: {path}: {'no sent-back-grace' if grace is None else f'bad sent-back-grace {grace!r}'}: the seconds a sent-back item's claim is kept, a whole number; it has no default (034639)")
 
         if limit != "none" and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 0):
             raise SystemExit(f"ERROR: {name}: bad limit {limit!r} (a number, or \"none\")")
@@ -266,10 +281,10 @@ class Controls:
         if floor != "none" and (isinstance(floor, bool) or not isinstance(floor, (int, float)) or floor < 0):
             raise SystemExit(f"ERROR: {name}: bad min-free-gib {floor!r} (a number of GiB, or \"none\")")
 
-        return cls(None if limit == "none" else limit, None if gate == "open" else gate, enforce, min_free_gib=None if floor == "none" else floor, source=name, cooling=cooling)
+        return cls(None if limit == "none" else limit, None if gate == "open" else gate, enforce, min_free_gib=None if floor == "none" else floor, source=name, cooling=cooling, sent_back_grace=grace)
 
     def to_path(self, path: Path) -> None:
-        lines = [f"limit = {json.dumps('none' if self.limit is None else self.limit)}", f"enforce = {json.dumps(self.enforce)}", f"cooling = {json.dumps(self.cooling)}"]
+        lines = [f"limit = {json.dumps('none' if self.limit is None else self.limit)}", f"enforce = {json.dumps(self.enforce)}", f"cooling = {json.dumps(self.cooling)}", f"sent-back-grace = {json.dumps(self.sent_back_grace)}"]
 
         if self.entrance is not None:
             lines.append(f"entrance = {json.dumps(self.entrance)}")
@@ -532,9 +547,9 @@ class Queue:
         minutes = None if claim.pid else claim.minutes
         self.events.append({"ts": _stamp(now), "event": event, "agent": claim.agent, "repo": claim.repo, "item": claim.ids, "size": claim.size, "priority": claim.priority, "minutes": minutes, **({"run": claim.run} if claim.run else {}), **extra})
 
-    def sweep(self, now: Seconds, root: Path, stops: Path) -> None:
+    def sweep(self, now: Seconds, root: Path, stops: Path, grace: Seconds, marks: Path) -> None:
         """
-        Drop held claims whose process or minutes are gone, and hand claims whose agent's package is gone from the folders under root, and the claims of an agent that stopped itself (its mark in the stops file)
+        Drop held claims whose process or minutes are gone, and hand claims whose agent's package is gone from the folders under root, the claims of an agent that stopped itself (its mark in the stops file), and the claims whose items were all sent back at least `grace` seconds ago (their marks in the marks folder)
         """
         for each in [each for each in self.reserved if each.until <= now]:
             self.release(each.agent, now, "expired")
@@ -544,8 +559,9 @@ class Queue:
         orphans = [each for each in self.claims if each not in gone and _agent_gone(each, root)]
 
         open_to_stop = [each for each in self.claims if each not in gone and each not in orphans and _could_stop(each)]
-        marks        = _stop_marks(stops) if open_to_stop else None
-        stopped      = [each for each in open_to_stop if marks is not None and _self_stopped(each, marks)]
+        stop_marks   = _stop_marks(stops) if open_to_stop else None
+        stopped      = [each for each in open_to_stop if stop_marks is not None and _self_stopped(each, stop_marks)]
+        sent_back    = [each for each in self.claims if each not in gone and each not in orphans and each not in stopped and _sent_back_before(each, marks, now, grace)]
 
         for each in gone:
             self.note("lapse", each, now, **each.held_for(now))
@@ -556,8 +572,11 @@ class Queue:
         for each in stopped:
             self.note("lapse", each, now, why="stopped", **each.held_for(now))
 
+        for each in sent_back:
+            self.note("lapse", each, now, why="sent-back", **each.held_for(now))
+
         self.dropped = stopped
-        self.claims  = [each for each in self.claims if each not in gone and each not in orphans and each not in stopped]
+        self.claims  = [each for each in self.claims if each not in gone and each not in orphans and each not in stopped and each not in sent_back]
 
     def ask_yield(self, controls: Controls, now: Seconds) -> list[tuple[Claim, Claim]]:
         """
@@ -1429,7 +1448,7 @@ def _dispatch(args: Namespace) -> int:
             _note_heat(config, controls, queue, now)
             _note_disk(config, controls, queue, now)
 
-        queue.sweep(now, config.parent, config / STOPS_FILE)
+        queue.sweep(now, config.parent, config / STOPS_FILE, controls.sent_back_grace, config.parent / SENT_BACK)
         queue.restage(config.parent / BACKLOG)
         queue.grant(controls, now)
 
@@ -1733,6 +1752,89 @@ def _check(args: Namespace, queue: Queue, controls: Controls, now: Seconds, conf
     return 0
 
 
+def _sent_back(args: Namespace, queue: Queue, controls: Controls, now: Seconds, config: Path) -> int:
+    """
+    034639: yes when the item, and every item of the caller's claim, has a send-back mark newer than --since; the item is --item, else the bli-ID- of the agent's name, and with neither the answer is no
+    """
+    if (since := _since(args.since)) is None:
+        return _fail(f"sent-back needs --since, a time in ISO 8601 with Z or an offset, not {args.since!r}")
+
+    agent = os.environ.get("MICA_AGENT", "")
+
+    if (item := args.item or ((found := BOARD_ITEM.search(agent)) and found[1])) is None:
+        print("no")
+        return 0
+
+    mine  = queue.find(agent) if agent else None
+    items = list(dict.fromkeys([item, *([] if mine is None else [each for each in mine.items or [mine.item] if each != "none"])]))
+
+    try:
+        times = [_mark_time(config.parent / SENT_BACK, each) for each in items]
+    except MarkError as error:
+        return _fail(str(error))
+
+    print("yes" if all(each is not None and each > since for each in times) else "no")
+    return 0
+
+
+class MarkError(Exception): ...
+
+
+def _since(text: str | None) -> Seconds | None:
+    """
+    An ISO 8601 time with Z or an offset, as seconds; none for a missing, bad or naive one
+    """
+    try:
+        when = datetime.fromisoformat(text.removesuffix("Z") + "+00:00" if text and text.endswith("Z") else text or "")
+    except ValueError:
+        return None
+
+    return None if when.tzinfo is None else when.timestamp()
+
+
+def _mark_time(folder: Path, item: ItemID) -> Seconds | None:
+    """
+    034639: when the item was last sent back, from its mark (a 6-digit id, or the full id that ends with one): none when the folder or the mark is not there; a mark that is a link, not a regular file or not a time refuses, without echoing it
+    """
+    if not re.fullmatch(r"\d{6}|\d{14}", item):
+        return None
+
+    path = folder / item[-6:]
+
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise MarkError(f"cannot read the send-back mark {path} ({type(error).__name__})") from None
+
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise MarkError(f"the send-back mark {path} is not a regular file")
+        text = os.read(descriptor, MARK_BYTES).decode("utf-8", errors="replace")
+    finally:
+        os.close(descriptor)
+
+    if (when := _since(text.split(maxsplit=1)[0] if text.split() else "")) is None:
+        raise MarkError(f"the send-back mark {path} does not start with a time")
+
+    return when
+
+
+def _sent_back_before(claim: Claim, folder: Path, now: Seconds, grace: Seconds) -> bool:
+    """
+    Whether every item of the claim was sent back after the claim was made, at least `grace` seconds ago; a claim with no item, or an unreadable mark, keeps the claim
+    """
+    items = [each for each in claim.items or [claim.item] if each != "none"]
+
+    try:
+        times = [_mark_time(folder, each) for each in items]
+    except MarkError:
+        return False
+
+    return bool(times) and all(each is not None and claim.time < each <= now - grace for each in times)
+
+
 def _is_gib(text: str) -> bool:
     return text.replace(".", "", 1).isascii() and text.replace(".", "", 1).isdigit()
 
@@ -1849,7 +1951,7 @@ def _report(args: Namespace, queue: Queue, controls: Controls, now: Seconds, con
     return 0
 
 
-_COMMANDS = {"check": _check, "claim": _claim, "free": _free, "report": _report, "rules": _rules, "set": _set, "show": _show, "tick": _tick}
+_COMMANDS = {"check": _check, "claim": _claim, "free": _free, "report": _report, "rules": _rules, "sent-back": _sent_back, "set": _set, "show": _show, "tick": _tick}
 
 
 def _newly_granted(queue: Queue, before: dict[AgentName, str], skip_caller: bool) -> list[Claim]:
@@ -2449,7 +2551,8 @@ def _fail(message: str) -> int:
 def _create_arg_parser() -> ArgumentParser:
     ap = ArgumentParser(description="The build queue: claim a slot before a build, free it after")
     ap.add_argument("--command",  required=True, choices=sorted([*_COMMANDS, "run", "candidate-add", "candidate-notify", "candidate-plan", "candidate-release", "candidate-report", "candidate-show"]))
-    ap.add_argument("--item",     default=None,  help="for claim: a backlog item id, or none")
+    ap.add_argument("--item",     default=None,  help="for claim: a backlog item id, or none; for sent-back: the item (default the bli-ID- of the agent's name)")
+    ap.add_argument("--since",    default=None,                      help="for sent-back: when the run started, ISO 8601 with Z or an offset")
     ap.add_argument("--also",     default=None,                      help="for claim: more item ids the build covers, comma separated")
     ap.add_argument("--size",     type=int, default=1,               help="for claim: 1 (light) or 2 (heavy); default 1")
     ap.add_argument("--priority", default=None,                      help="for claim: the item's priority; a new claim defaults to its item's priority, else medium, a claim made again keeps its own")

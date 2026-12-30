@@ -74,9 +74,10 @@ class Queue:
 
     def limits(self, text: str, enforce: bool = True, cooling: bool = True) -> None:
         """
-        Write build-queue.toml, enforced and with cooling on unless asked otherwise, as the tests mostly need; a leading [builds] line is dropped
+        Write build-queue.toml, enforced and with cooling on unless asked otherwise, and with the required sent-back-grace (034639), as the tests mostly need; a leading [builds] line is dropped
         """
         text = text.removeprefix("[builds]\n")
+        text = "sent-back-grace = 300\n" + text if "sent-back-grace" not in text else text
         text = f"cooling = {str(cooling).lower()}\n" + text if "cooling" not in text else text
         text = "enforce = true\n" + text if enforce and "enforce" not in text else text
         (self.macro / ".macrospace" / "queues").mkdir(exist_ok=True)
@@ -1070,10 +1071,10 @@ def test_events_carry_no_command_when_none_is_given(queue: Queue) -> None:
     assert all("run" not in each for each in queue.events())
 
 
-def test_no_controls_file_means_not_enforced(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
+def test_no_controls_file_is_an_error_and_enforce_off_means_not_enforced(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
     controls_file(queue).unlink()
-    queue.run("a", "claim", "1")
-    assert "not enforced" in capsys.readouterr().out
+    assert queue.run("a", "claim", "1") == 1
+    assert "no sent-back-grace" in capsys.readouterr().err
 
     queue.limits("x = 1\n", enforce=False)
     queue.run("a", "show")
@@ -1335,13 +1336,13 @@ def test_set_limit_and_enforce_are_written_to_build_queue_toml(queue: Queue, cap
     assert queue.run("a", "set", "--key", "limit", "--value", "3") == 0
     assert queue.run("a", "set", "--key", "enforce", "--value", "on") == 0
     assert "enforce is now on" in capsys.readouterr().out
-    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 3, "enforce": True, "cooling": True, "entrance": "low"}
+    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 3, "enforce": True, "cooling": True, "sent-back-grace": 300, "entrance": "low"}
 
     queue.run("a", "set", "--key", "limit", "--value", "none")
     queue.run("a", "set", "--key", "enforce", "--value", "off")
     log = (queue.macro / ".macrospace" / "queues" / "builds.log").read_text(encoding="utf-8")
     assert "misk/a set limit to 3" in log and "misk/a set enforce to off" in log
-    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": "none", "enforce": False, "cooling": True, "entrance": "low"}
+    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": "none", "enforce": False, "cooling": True, "sent-back-grace": 300, "entrance": "low"}
 
 
 @pytest.mark.parametrize(("key", "value"), [("limit", "many"), ("limit", "-1"), ("enforce", "maybe"), ("cooling", "maybe"), ("speed", "1")])
@@ -1359,12 +1360,11 @@ def test_set_with_a_heavy_table_says_felix_removes_it_and_writes_nothing(queue: 
     assert controls_file(queue).read_text(encoding="utf-8") == before
 
 
-def test_set_without_a_file_makes_one_with_the_defaults(queue: Queue) -> None:
+def test_set_without_a_file_refuses_and_makes_none_034639(queue: Queue) -> None:
     controls_file(queue).unlink()
 
-    queue.run("a", "set", "--key", "enforce", "--value", "on")
-
-    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 2, "enforce": True, "cooling": False}
+    assert queue.run("a", "set", "--key", "enforce", "--value", "on") == 1
+    assert not controls_file(queue).exists()
 
 
 def test_raising_the_limit_grants_and_mails_the_waiting_claims(queue: Queue) -> None:
@@ -2469,7 +2469,7 @@ def test_moderate_heat_allows_one_slot_cooled_and_none_uncooled(queue: Queue) ->
 
 def test_an_absent_cooling_key_means_off(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
     queue.limits("limit = 2\nenforce = true\n", cooling=False)
-    controls_file(queue).write_text("limit = 2\nenforce = true\n", encoding="utf-8")
+    controls_file(queue).write_text("limit = 2\nenforce = true\nsent-back-grace = 300\n", encoding="utf-8")
     queue.run("z", "show")
 
     assert "budget 16.0 W (cooling off)\n" in capsys.readouterr().out
@@ -2805,7 +2805,7 @@ def test_set_min_free_gib_sets_changes_and_clears_the_floor(queue: Queue) -> Non
     queue.limits("limit = 2\n", enforce=True)
 
     assert queue.run("a", "set", "--key", "min-free-gib", "--value", "25") == 0
-    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 2, "enforce": True, "cooling": True, "min-free-gib": 25}
+    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 2, "enforce": True, "cooling": True, "sent-back-grace": 300, "min-free-gib": 25}
     assert queue.run("a", "set", "--key", "min-free-gib", "--value", "22.5") == 0
     assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8"))["min-free-gib"] == 22.5
     assert queue.run("a", "set", "--key", "min-free-gib", "--value", "none") == 0
@@ -2826,7 +2826,7 @@ def test_set_keeps_the_floor(queue: Queue) -> None:
     floor(queue, "12.5")
     queue.run("a", "set", "--key", "limit", "--value", "3")
 
-    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 3, "enforce": True, "cooling": True, "min-free-gib": 12.5}
+    assert tomllib.loads(controls_file(queue).read_text(encoding="utf-8")) == {"limit": 3, "enforce": True, "cooling": True, "sent-back-grace": 300, "min-free-gib": 12.5}
 
 
 def test_the_disk_turning_low_and_recovering_is_logged_once_each(queue: Queue) -> None:
@@ -3541,3 +3541,182 @@ def test_the_grant_mail_names_the_priority_prefix(queue: Queue) -> None:
     queue.run("a", "free")
 
     assert "/usr/sbin/taskpolicy -c utility CMD" in queue.mail[0][1]
+
+
+
+def iso(seconds: float) -> str:
+    return datetime.fromtimestamp(seconds).astimezone().isoformat(timespec="seconds")
+
+
+def mark(queue: Queue, item: str, ago: float, target: str = "code-todo") -> None:
+    """
+    034639: the queue tool's send-back mark for the item, `ago` seconds old
+    """
+    folder = queue.macro / "fx-agents-arch" / "docs" / "queues" / "sent-back"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / item).write_text(f"{iso(time.time() - ago)} {target}\n", encoding="utf-8")
+
+
+def sent_back(queue: Queue, capsys: pytest.CaptureFixture[str], who: str, *args: str) -> tuple[int, str, str]:
+    capsys.readouterr()
+    code = queue.run(who, "sent-back", *args)
+    out, err = capsys.readouterr()
+    return code, out.splitlines()[0] if out else "", err
+
+
+def test_sent_back_takes_the_item_from_a_bli_name_never_a_stamp_and_a_lead_gets_no_034639(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
+    mark(queue, "032439", 60)
+    mark(queue, "000538", 60)
+    hour_ago = iso(time.time() - 3600)
+
+    assert sent_back(queue, capsys, "bli-032439-x", "--since", hour_ago)[:2] == (0, "yes")
+    assert sent_back(queue, capsys, "a", "--since", hour_ago)[:2] == (0, "no")  # a's stamp is 2026-12-06-000538+0800
+    assert sent_back(queue, capsys, "wow-lead", "--since", hour_ago)[:2] == (0, "no")
+    assert sent_back(queue, capsys, "wow-lead", "032439", "--since", hour_ago)[:2] == (0, "yes")
+
+
+def test_sent_back_is_yes_only_for_a_mark_newer_than_since_034639(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
+    mark(queue, "032439", 600)
+
+    assert sent_back(queue, capsys, "bli-032439-x", "--since", iso(time.time() - 60))[:2] == (0, "no")
+    assert sent_back(queue, capsys, "bli-032439-x", "--since", iso(time.time() - 3600))[:2] == (0, "yes")
+    assert sent_back(queue, capsys, "bli-032439-x", "--since", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600)))[:2] == (0, "yes")
+    assert sent_back(queue, capsys, "bli-032440-x", "--since", iso(time.time() - 3600))[:2] == (0, "no")
+
+
+def test_sent_back_is_no_while_another_item_of_the_claim_was_not_sent_back_034639(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
+    queue.item("032439", "build-test-todo")
+    queue.item("032440", "build-test-todo")
+    queue.run("bli-032439-x", "claim", "032439", "--also", "032440")
+    mark(queue, "032439", 10)
+    hour_ago = iso(time.time() - 3600)
+
+    assert sent_back(queue, capsys, "bli-032439-x", "--since", hour_ago)[:2] == (0, "no")
+    mark(queue, "032440", 10)
+    assert sent_back(queue, capsys, "bli-032439-x", "--since", hour_ago)[:2] == (0, "yes")
+
+
+@pytest.mark.parametrize("since", ["yesterday", "2026-12-30T15:00:00", ""])
+def test_sent_back_refuses_a_bad_time_034639(queue: Queue, capsys: pytest.CaptureFixture[str], since: str) -> None:
+    code, out, err = sent_back(queue, capsys, "bli-032439-x", *(["--since", since] if since else []))
+
+    assert code == 1 and out == "" and "ERROR: sent-back needs --since" in err
+
+
+def test_sent_back_refuses_an_unreadable_mark_and_reads_no_folder_as_no_marks_034639(queue: Queue, capsys: pytest.CaptureFixture[str]) -> None:
+    hour_ago = iso(time.time() - 3600)
+    assert sent_back(queue, capsys, "bli-032439-x", "--since", hour_ago)[:2] == (0, "no")
+
+    folder = queue.macro / "fx-agents-arch" / "docs" / "queues" / "sent-back"
+    folder.mkdir(parents=True)
+    (folder / "032439").write_text("not a time\n", encoding="utf-8")
+    code, _, err = sent_back(queue, capsys, "bli-032439-x", "--since", hour_ago)
+    assert code == 1 and "ERROR: the send-back mark" in err and "not a time" not in err
+
+    (folder / "032439").unlink()
+    (folder / "032439").symlink_to(folder / "elsewhere")
+    code, _, err = sent_back(queue, capsys, "bli-032439-x", "--since", hour_ago)
+    assert code == 1 and "ERROR: cannot read the send-back mark" in err
+
+    (folder / "032439").unlink()
+    (folder / "032439").mkdir()
+    code, _, err = sent_back(queue, capsys, "bli-032439-x", "--since", hour_ago)
+    assert code == 1 and "is not a regular file" in err
+
+
+def sent_back_lapses(queue: Queue) -> list[str]:
+    return [each["item"] for each in queue.events() if each["event"] == "lapse" and each.get("why") == "sent-back"]
+
+
+def test_the_sweep_drops_a_sent_back_claim_at_the_grace_and_not_before_034639(queue: Queue) -> None:
+    queue.item("000004", "build-test-todo")
+    queue.run("b", "claim", "000004")
+    queue.age("b", "time", 1000)
+    mark(queue, "000004", 200)
+    queue.run("c", "show")
+    assert queue.holders() == ["b"] and sent_back_lapses(queue) == []
+
+    mark(queue, "000004", 300)
+    queue.run("c", "show")
+    assert queue.holders() == [] and sent_back_lapses(queue) == ["000004"]
+
+
+def test_the_sweep_keeps_a_claim_made_after_the_mark_and_one_with_an_unmarked_item_034639(queue: Queue) -> None:
+    for item in ("000004", "000005", "000006"):
+        queue.item(item, "build-test-todo")
+    mark(queue, "000004", 400)
+    queue.run("b", "claim", "000004")
+    queue.run("d", "claim", "000005", "--also", "000006")
+    queue.age("d", "time", 1000)
+    mark(queue, "000005", 400)
+    queue.run("c", "show")
+
+    assert sorted(queue.holders()) == ["b", "d"] and sent_back_lapses(queue) == []
+
+
+def test_the_sweep_drops_a_hand_claim_of_an_item_with_no_pid_and_keeps_item_none_034639(queue: Queue) -> None:
+    queue.item("000004", "build-test-todo")
+    queue.run("b", "claim", "000004")
+    queue.run("d", "claim", "none")
+    queue.age("b", "time", 1000)
+    queue.age("d", "time", 1000)
+    mark(queue, "000004", 400)
+    mark(queue, "none", 400)
+    queue.run("c", "show")
+
+    assert queue.holders() == ["d"]
+
+
+def test_the_sweep_keeps_a_claim_whose_mark_cannot_be_read_034639(queue: Queue) -> None:
+    queue.item("000004", "build-test-todo")
+    queue.run("b", "claim", "000004")
+    queue.age("b", "time", 1000)
+    folder = queue.macro / "fx-agents-arch" / "docs" / "queues" / "sent-back"
+    folder.mkdir(parents=True)
+    (folder / "000004").write_text("garbage\n", encoding="utf-8")
+    queue.run("c", "show")
+
+    assert queue.holders() == ["b"]
+
+
+def test_set_limit_keeps_sent_back_grace_034639(queue: Queue) -> None:
+    queue.limits("[builds]\nlimit = 2\nsent-back-grace = 120\n")
+    assert queue.run("a", "set", "--key", "limit", "--value", "3") == 0
+
+    text = (queue.macro / ".macrospace" / "queues" / "build-queue.toml").read_text(encoding="utf-8")
+    assert "limit = 3" in text and "sent-back-grace = 120" in text
+
+
+@pytest.mark.parametrize("line, said", [("", "no sent-back-grace"), ('sent-back-grace = "300"\n', "bad sent-back-grace '300'"), ("sent-back-grace = -1\n", "bad sent-back-grace -1"), ("sent-back-grace = true\n", "bad sent-back-grace True")])
+def test_a_missing_or_bad_sent_back_grace_refuses_naming_it_034639(queue: Queue, capsys: pytest.CaptureFixture[str], line: str, said: str) -> None:
+    (queue.macro / ".macrospace" / "queues" / "build-queue.toml").write_text(f"limit = 2\nenforce = true\n{line}", encoding="utf-8")
+    capsys.readouterr()
+
+    assert queue.run("a", "show") == 1
+    err = capsys.readouterr().err
+    assert said in err and "build-queue.toml" in err
+
+
+def test_the_queue_tools_mark_is_read_by_sent_back_at_the_place_each_side_really_uses_034639(queue: Queue, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).parent.parent.parent / "release" / "user" / "local-reported-scripts"))
+    import _queues
+
+    board = Path(__file__).parent.parent.parent / "release" / "board" / "scripts"
+    assert 'DOCS:       Path                 = Path(__file__).resolve().parent.parent / "docs"' in (board / "backlog.py").read_text(encoding="utf-8")
+    assert "ROOT:       Path                 = backlog.DOCS" in (board / "queues.py").read_text(encoding="utf-8")
+
+    def written_by_the_queue_tool(out: Path) -> None:
+        folder = out.parent / "product-backlog"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "20261230032439-x.md").write_text("---\ncreated: x\nstatus: todo\npriority: high\ntags: [imp, arch, test-doing]\n---\n\n# x\n", encoding="utf-8")
+        tool = _queues.Queues.from_paths(_queues.Paths(folder, out.parent / "queues.toml", out, out / "builds.json"))
+        tool._mark_sent_back(tool._find("032439"), "code-todo")
+
+    hour_ago = iso(time.time() - 3600)
+    arch     = queue.macro / "fx-agents-arch"
+
+    written_by_the_queue_tool(arch / "scripts" / ".." / "elsewhere" / "queues")
+    assert sent_back(queue, capsys, "bli-032439-x", "--since", hour_ago)[:2] == (0, "no")
+
+    written_by_the_queue_tool(arch / "docs" / "queues")  # the board's ROOT, scripts/../docs, and point_queues' queues home / docs, for the arch repo
+    assert sent_back(queue, capsys, "bli-032439-x", "--since", hour_ago)[:2] == (0, "yes")

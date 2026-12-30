@@ -174,6 +174,7 @@ PULL_WORK:  dict[Queue, str]     = {"code": "lead-eng", "review-code": "lead-eng
 PULL_ROLES: dict[Queue, str]     = {"code": r"lead-eng", "review-code": r"lead-eng", "review-test": r"test-reviewer-\d+"}
 POOL_STAGES: tuple[Queue, ...]   = ("review-test",)
 NOT_WORK:   tuple[str, ...]      = (BY_FILL, BY_MOVE, BY_SWEEP, BY_FORCE)
+SENDS_BACK: tuple[str, ...]      = (BY_MOVE, BY_STAGE_MOVE, BY_FORCE)  # 034639: a move back by one of these is a send-back, and marks the item; a fill or sweep bounce never does
 # 175836: the roles whose work each stage is; a move by an item agent (bli-ID-ROLE) of another role is refused; a stage not listed has no item-agent role
 STAGE_ROLES: dict[Queue, frozenset[str]] = {"analyse": frozenset({"analyst", "investigator"}), "review-analysis": frozenset({"analysis-reviewer"}), "design": frozenset({"designer"}),
                                             "review-design": frozenset({"design-reviewer"}), "review-arch": frozenset({"arch-reviewer"}), "code": frozenset({"engineer"}),
@@ -1785,11 +1786,14 @@ class Queues:
             raise QueueError(str(error)) from error
         return tips, "; ".join(f"merged {name}@{tip}" for name, tip in tips.items()) + f": {note}"
 
-    def _moved(self, ident: str, target: str, note: str, by: str, merged: list[str] | None = None) -> str:
+    def _moved(self, ident: str, target: str, note: str, by: str, merged: list[str] | None = None, bounce: bool = False) -> str:
         tips, reason = self._merged_override(ident, note, merged)
         if target == LIVE and (why := self.branch_refusal(self._find_open(ident), tips)):
             raise Refused(why)  # the close below would refuse after the move, leaving the item open at switch-over
+        old  = stage_of(self._find_open(ident).tags)
         done = self._move(ident, target, by, reason or (note if by in (BY_FORCE, BY_FILL) else ""), tips)  # 112945: a fill move's reason is logged too, so a count never reads the Plan
+        if by in SENDS_BACK and not bounce and old and (new := stage_of((item := self.reloaded()._find(ident)).tags)) and STAGES.index(new[0]) < STAGES.index(old[0]):
+            self._mark_sent_back(item, f"{new[0]}-{new[1]}")
         done = f"{done}\n{self.note(ident, f'forced: {note}' if by == BY_FORCE else note)}" if note else done
         # 124409: an item closes when it goes live; 114629: only while advance on switch-over is on, else it waits there
         return f"{done}\n{self.reloaded().close(ident, note, merged)}" if target == LIVE and self.controls.queues["switch-over"].advance else done
@@ -2541,7 +2545,7 @@ class Queues:
             return f"{item.id}: {commit[:9]} has the tree that passed test"
         why = f"no passing tree recorded for {item.id}" if not passed else f"{commit[:9]} has tree {tree[:9]}, test passed tree {passed[-1]['tree'][:9]}"
         back = "test" if is_no_build(item) else "build-test"
-        self._moved(ident, f"{back}-todo", f"release check refused: {why}", BY_MOVE)
+        self._moved(ident, f"{back}-todo", f"release check refused: {why}", BY_MOVE, bounce=True)  # 034639: a bounce, not a send-back, so no mark
         raise QueueError(f"{item.id}: {why}; sent back to {back}-todo: run the gate there on the commit to release")
 
     @redrawn
@@ -2568,7 +2572,16 @@ class Queues:
         self._log(item, f"{old[0]}-{old[1]}" if old else "", target, by, reason)
         closed = self._close_parent(item, status)
         queue_archive.add_owed(self.paths.out, item.id)
+        self._mark_sent_back(item, target)
         return f"{item.id}: {target}" + (closed or self._sync_parent(item, None)) + self._retire(item, None, finished=True)
+
+    def _mark_sent_back(self, item: backlog.Item, target: str) -> None:
+        """
+        034639: the item's send-back mark, one line (the time with its offset, then where it went), read by build-queue's sent-back command and sweep; the next send-back overwrites it
+        """
+        folder = self.paths.out / queue_archive.SENT_BACK
+        folder.mkdir(parents=True, exist_ok=True)
+        backlog.write_nofollow(folder / item.id, f"{datetime.now().astimezone().isoformat(timespec='seconds')} {target}\n")
 
     def _retire(self, item: backlog.Item, stage: tuple[Queue, str] | None, finished: bool = False, spaces: dict[str, Path] | None = None) -> str:
         # 164855: the agents whose retire point the item has reached are archived by command, no model call; a refusal is a line, never a failure of the move
