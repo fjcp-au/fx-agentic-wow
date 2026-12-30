@@ -15,3 +15,15 @@
 - **Private details:** names, places, devices and accounts live in the git-ignored `.microspace/scan-private.local.txt`
 - **Reports to the human:** by `ask-human`; to `arch/tech-lead`, by the `bridge` script
 - **No `packages` key** in any config until the first release is reviewed and installed
+
+
+## Requests from arch: done here, end to end
+
+- **Why:** the human, 2026-12-30 15:22+11:00: arch no longer reviews or tests fx-agentic-wow's work
+- **A request from Flow Lead (arch)** is done wholly in fx-agentic-wow:
+  - **code** it on a branch, with an engineer of this microspace
+  - **review** it with a reviewer of this microspace
+  - **test** it: this repo's GitHub tests (the privacy scan and pytest), read here; a change with no code needs no laptop suite (041038)
+  - **release** it, then report which agents the install affects and the cache cost, and install only on the human's yes
+  - **report back to Flow Lead** in one message: the item id, the commit, the review result, the GitHub run link with green or red, and the version released and installed
+- **Until there is a mail route** between the macrospaces, the human carries requests and reports both ways
